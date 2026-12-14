@@ -1,0 +1,363 @@
+{
+ "corpus": "enron:linder-e",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:b62910227ad9d1bd"
+   ],
+   "evidence": [
+    "long 1600 mws in NP, and short 192 in SP"
+   ],
+   "answer": "Long 1600 MW in NP and short 192 MW in SP",
+   "wordings": {
+    "question": "According to Bill's feedback on our night shift, what was our actual Enpower position that morning?",
+    "imperative": "Tell me how long and short we were in Enpower after the April 10 night shift.",
+    "terse": "enpower positon night shift np sp",
+    "indirect": "Bill said we weren't flat after that busy El Paso night. How far off were we?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:114f91bb3a5a24cb"
+   ],
+   "evidence": [
+    "Enron Pavilion Suite, game starts at 6:30 PM"
+   ],
+   "answer": "The Enron Pavilion Suite",
+   "wordings": {
+    "question": "Where were the seats for the Beavers tickets Mollie offered the desk?",
+    "imperative": "Tell me where the Beavers game tickets were located.",
+    "terse": "beavers tix seats wher",
+    "indirect": "I might grab those spare baseball tickets for tonight. Where would we be sitting?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:bd9f65f74b6489fd"
+   ],
+   "evidence": [
+    "The SAP interface server (spr1inf1) is down."
+   ],
+   "answer": "The SAP interface server spr1inf1",
+   "wordings": {
+    "question": "Which server did the ISC hotline say was down?",
+    "imperative": "Tell me the name of the server the ISC reported as down.",
+    "terse": "isc hotline server dwn name",
+    "indirect": "All our inbound and outbound feeds stopped in early April. Which box did IT say had failed?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:3fa9a5c9b83f7648"
+   ],
+   "evidence": [
+    "(Hour: 12 / Preferred: 133.85 / Final: 133.30)"
+   ],
+   "answer": "Preferred 133.85, final 133.30",
+   "wordings": {
+    "question": "What were the preferred and final values for the SDG1 load variance on April 24, hour 12?",
+    "imperative": "Pull up the SDG1 load variance figures from the 4/24 hour 12 crawler run.",
+    "terse": "sdg1 load varience 4/24",
+    "indirect": "I'm reconciling San Diego load for the 24th. How far apart were the preferred and final schedules at hour 12?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:320a7032d176a14d"
+   ],
+   "evidence": [
+    "Unrecognized database format 'R:\\EnpowerCAPS\\CAPS97DATA.mdb'."
+   ],
+   "answer": "Unrecognized database format for R:\\EnpowerCAPS\\CAPS97DATA.mdb (closed database error)",
+   "wordings": {
+    "question": "What database error came with the HourAhead failure on April 19, hour 23?",
+    "imperative": "Tell me what error the crawler logged with the April 19 hour 23 download failure.",
+    "terse": "4/19 hr 23 crawler eror database",
+    "indirect": "The schedule pull died late on the 19th and needed manual work. What did the log blame?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "gmail:9499a48445a0da4f"
+   ],
+   "evidence": [
+    "reporting to Jeff Richter on"
+   ],
+   "answer": "Jeff Richter",
+   "wordings": {
+    "question": "Who would the open Deal Control job on the short-term California desk report to?",
+    "imperative": "Tell me who the deal control opening reports to.",
+    "terse": "deal contrl job reports to who",
+    "indirect": "I'm thinking of applying for that deal entry role on the California desk. Who would my boss be?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "gmail:2bb630c8b15fa935"
+   ],
+   "evidence": [
+    "Effective immediately, Stan Horton, Chairman and Chief Executive Officer of"
+   ],
+   "answer": "Stan Horton",
+   "wordings": {
+    "question": "Who became Chairman of Enron Wind when Jim Noles retired?",
+    "imperative": "Tell me who took over as Enron Wind's chairman.",
+    "terse": "enron wnd new chairman",
+    "indirect": "Someone asked me who now sits at the top of the wind business after the retirement. Who was named?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:114f91bb3a5a24cb"
+   ],
+   "evidence": [
+    "From: Mollie Gustafson"
+   ],
+   "answer": "Mollie Gustafson",
+   "wordings": {
+    "question": "Who was giving away Beavers tickets to the West Desk?",
+    "imperative": "Find who offered the suite tickets for the Beavers game.",
+    "terse": "who had beavers tickts",
+    "indirect": "I want to thank whoever shared the baseball suite seats with the desk. Who was it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:5707c51934c748ac"
+   ],
+   "evidence": [
+    "Please contact Bill Greenizian, John Zufferli or myself with"
+   ],
+   "answer": "Bill Greenizian, John Zufferli, or Bill Williams",
+   "wordings": {
+    "question": "Who should I contact with questions while we cover the Calgary phones?",
+    "imperative": "Tell me who to call about the Enron Canada phone coverage.",
+    "terse": "calgary phones contacts quesitons",
+    "indirect": "If something odd comes up while we're handling Canada's lines over the weekend, who do I reach out to?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:e9f5a70341e7e7e6"
+   ],
+   "evidence": [
+    "Name: Marie Newhouse (Maria E. Newhouse)"
+   ],
+   "answer": "Marie Newhouse",
+   "wordings": {
+    "question": "Who replied to the iBuyit survey saying she approves invoices but doesn't code them?",
+    "imperative": "Find the person who answered that she approves invoices but doesn't code them.",
+    "terse": "who aproves invoices not code ibuyit reply",
+    "indirect": "I need someone in Corporate who signs off on invoices. Who replied to that payables survey saying they approve?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "gmail:9499a48445a0da4f"
+   ],
+   "evidence": [
+    "by close of business Friday, May 4, 2001"
+   ],
+   "answer": "Close of business Friday, May 4, 2001",
+   "wordings": {
+    "question": "What was the deadline to apply for the Deal Control position?",
+    "imperative": "Tell me when applications for the deal control job were due.",
+    "terse": "deal control aply deadline",
+    "indirect": "If I want that California desk opening, by when do I have to tell Amy?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "gmail:995cd62af94aab54"
+   ],
+   "evidence": [
+    "Start Date: 4/17/01; HourAhead hour: 9;"
+   ],
+   "answer": "April 17, 2001, HourAhead hour 9",
+   "wordings": {
+    "question": "When did the crawler hit the price data error saying the record was deleted?",
+    "imperative": "Tell me which day and hour the crawler logged the deleted-record price data error.",
+    "terse": "record deleted price eror when",
+    "indirect": "Someone asked about the price data glitch where a record had been removed. Which run was that?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:bd9f65f74b6489fd"
+   ],
+   "evidence": [
+    "Date: Thu, 5 Apr 2001 09:19:00 -0700 (PDT)"
+   ],
+   "answer": "April 5, 2001",
+   "wordings": {
+    "question": "When did the SAP interface server go down?",
+    "imperative": "Tell me the date of the SAP interface outage notice.",
+    "terse": "sap interfce server down date",
+    "indirect": "Some of our feeds broke this spring when an SAP box failed. What day was that?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "gmail:f120b1a8a6a900cb"
+   ],
+   "evidence": [
+    "Start Date: 4/29/01; HourAhead hour: 12;  HourAhead schedule download failed."
+   ],
+   "answer": "April 29, 2001, HourAhead hour 12",
+   "wordings": {
+    "question": "When did the crawler report that the ISO final schedule file was empty?",
+    "imperative": "Find the date and hour when the crawler said the ISO schedule file was empty.",
+    "terse": "iso schedule file empy which hour",
+    "indirect": "There was a time the downloaded schedule came through blank, over and over. What date and hour was that?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:2bb630c8b15fa935"
+   ],
+   "evidence": [
+    "Date: Wed, 28 Mar 2001 08:10:00 -0800 (PST)"
+   ],
+   "answer": "March 28, 2001",
+   "wordings": {
+    "question": "When was the Enron Wind leadership change announced?",
+    "imperative": "Tell me the date of the Enron Wind management announcement.",
+    "terse": "enron wind anouncement date",
+    "indirect": "I'm trying to remember when they reshuffled the top of the wind business. When did that memo go out?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "gmail:833bd4cd079aee88",
+    "gmail:ff164bf89ed81ff0",
+    "gmail:e9f5a70341e7e7e6"
+   ],
+   "evidence": [
+    "NO\n\tSheila A Knudsen/ENRON@enronXgate",
+    "Take me off this list, PLEASE.",
+    "Do I approve invoices:  YES"
+   ],
+   "answer": "Replies from Pauline Brady, Anthony Tran (with Chad Landry's), and Marie Newhouse",
+   "wordings": {
+    "question": "Which replies to the iBuyit invoice coder/approver survey did I get?",
+    "imperative": "List the responses people sent to the iBuyit Payables survey.",
+    "terse": "ibuyit survey replys",
+    "indirect": "That accounts payable reply-all storm in April: which responses ended up in my mail?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "gmail:30b4ffd0c8e77319",
+    "gmail:bec06296482095d9",
+    "gmail:320a7032d176a14d",
+    "gmail:f120b1a8a6a900cb",
+    "gmail:fd639e854376578e"
+   ],
+   "evidence": [
+    "Start Date: 4/2/01; HourAhead hour: 15;  HourAhead schedule download failed.",
+    "Start Date: 4/2/01; HourAhead hour: 15;  HourAhead schedule download failed.",
+    "Start Date: 4/19/01; HourAhead hour: 23;  HourAhead schedule download failed.",
+    "Start Date: 4/29/01; HourAhead hour: 12;  HourAhead schedule download failed.",
+    "Start Date: 4/30/01; HourAhead hour: 12;  HourAhead schedule download failed."
+   ],
+   "answer": "4/2 hour 15 (two alerts), 4/19 hour 23, 4/29 hour 12, 4/30 hour 12",
+   "wordings": {
+    "question": "Which crawler alerts said the HourAhead download failed and needed manual intervention?",
+    "imperative": "List all the HourAhead download failure alerts.",
+    "terse": "hourahead downlod failures all",
+    "indirect": "I'm writing up how often we had to step in by hand on the schedule pulls. Which alerts were there?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "gmail:69fb70e86b6a9584",
+    "gmail:77b6432ccfbee19c"
+   ],
+   "evidence": [
+    "+++ Hour 10 - bad data from ISO.",
+    "+++ Hour 23 - bad data from ISO."
+   ],
+   "answer": "April 8 hour 10 and April 22 hour 23",
+   "wordings": {
+    "question": "Which crawler runs flagged bad data from the ISO?",
+    "imperative": "List the crawler reports that flagged bad ISO data in the SC trades schedule.",
+    "terse": "bad iso data crawler runs",
+    "indirect": "I'm building a case to the ISO about their data quality. Which of our runs caught garbage from them?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "gmail:b62910227ad9d1bd",
+    "gmail:5707c51934c748ac"
+   ],
+   "evidence": [
+    "You guys had a busy night last night and did a good job of handling El Paso",
+    "We will have the phones for this weekend for Enron Canada."
+   ],
+   "answer": "The night shift feedback and the Calgary phone coverage note",
+   "wordings": {
+    "question": "Which emails did Bill Williams send to me or the shift?",
+    "imperative": "List the messages from Bill Williams III.",
+    "terse": "bill wiliams emails",
+    "indirect": "I'm reviewing what my shift lead has told us in writing lately. What do I have from him?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "gmail:432fb37073832fba",
+    "gmail:bc0bd22c809d1fd8"
+   ],
+   "evidence": [
+    "(Hour: 17 / Preferred:   0.00 / Final:   0.00)",
+    "(Hour: 15 / Preferred:   1.00 / Final:   0.93)"
+   ],
+   "answer": "March 31 hour 17 and April 4 hour 15",
+   "wordings": {
+    "question": "Which crawler reports showed generation variances on ARCO's CARBGN unit?",
+    "imperative": "List the crawler alerts with a generation schedule variance for the ARCO Carbon unit.",
+    "terse": "arco carbgn generaton variances",
+    "indirect": "ARCO is asking about schedule mismatches on their generating unit. Which of our alerts mention it?"
+   }
+  }
+ ]
+}

@@ -1,0 +1,357 @@
+{
+ "corpus": "enron:whalley-l",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:ec175bfef61d940f"
+   ],
+   "evidence": [
+    "making your net position short 25"
+   ],
+   "answer": "Net short 25 (short 225 Aug PV on EOL, bought 200 from Matt)",
+   "wordings": {
+    "question": "What was Greg's net Palo Verde position according to Shifali?",
+    "imperative": "Tell me Greg's net August Palo Verde position from Shifali's note.",
+    "terse": "greg palo verde net positon",
+    "indirect": "Greg wants to confirm where he stands on the August PV trades. What did the EOL reconciliation show?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:3ba2c8a1d616a957"
+   ],
+   "evidence": [
+    "The $43mm is a big gamma loss because of the moving power"
+   ],
+   "answer": "A gamma loss from the moving power curve plus a vega loss from the moving gas volatility curve",
+   "wordings": {
+    "question": "Why did the structured derivatives book in London lose $43mm?",
+    "imperative": "Explain what Richard Lewis said drove the $43mm loss.",
+    "terse": "43mm loss uk reason structred derivatives",
+    "indirect": "Greg's being asked about that big UK book hit in December 2000. What was the explanation?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:7d68dad60aa8cf66"
+   ],
+   "evidence": [
+    "The meeting will be held at the St. Regis Hotel, 1919 Briar Oaks Lane,"
+   ],
+   "answer": "St. Regis Hotel, 1919 Briar Oaks Lane, Colonnade Room",
+   "wordings": {
+    "question": "Where is the July PRC meeting for VP prereviews being held?",
+    "imperative": "Tell me the venue for the July PRC meeting.",
+    "terse": "prc meeting locaton july",
+    "indirect": "I need to arrange Greg's car for the all-day VP review session. Which venue is it at?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:679720a9dc105075"
+   ],
+   "evidence": [
+    "So please do NOT issue"
+   ],
+   "answer": "No; he asked that it not be issued",
+   "wordings": {
+    "question": "Did Jeff McMahon approve issuing the steel swaps press release?",
+    "imperative": "Tell me what McMahon decided about the steel swaps press release.",
+    "terse": "mcmahon steel press releas decision",
+    "indirect": "Eric's asking whether the steel financial products announcement can go out. What did Jeff say?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:ae52503cd0537478"
+   ],
+   "evidence": [
+    "have your lawyer call ours.  we probably need to test this position in"
+   ],
+   "answer": "Have his lawyer call ours; test the position in court to set a benchmark",
+   "wordings": {
+    "question": "How did Greg respond to Jim Fallon about vesting his restricted stock?",
+    "imperative": "Find Greg's reply to Jim Fallon on the restricted stock vesting.",
+    "terse": "fallon restrcted stock greg reply",
+    "indirect": "Jim's lawyer may call about the stock from his employment contract. What stance did Greg take?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "gmail:2b7e2737ead9534e"
+   ],
+   "evidence": [
+    "I scheduled a meeting with Norman Packard from the Prediction Company"
+   ],
+   "answer": "Vince Kaminski",
+   "wordings": {
+    "question": "Who set up Greg's meeting with Norman Packard?",
+    "imperative": "Tell me who arranged the Norman Packard meeting.",
+    "terse": "who set up packard meetng",
+    "indirect": "I blocked off hours for a forecasting firm's visit in July. Whose idea was it?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "gmail:2c0361cb3175d229"
+   ],
+   "evidence": [
+    "From: Debi Estey <destey@tqcap.com>"
+   ],
+   "answer": "Debi Estey",
+   "wordings": {
+    "question": "Who was chasing Greg about an unpaid K2 Development invoice?",
+    "imperative": "Find who emailed about the overdue K2 Development bill.",
+    "terse": "k2 developmnt invoice who",
+    "indirect": "Someone outside is still waiting on payment for an April invoice and wants an accounting contact. Who was that?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:aff75468dc0ebdae"
+   ],
+   "evidence": [
+    "Your boy Bjorn came by to see me Friday"
+   ],
+   "answer": "Bjorn",
+   "wordings": {
+    "question": "Who went to Jeff Shankman to make sure he knew about the George P&L?",
+    "imperative": "Tell me who Shankman said came by about the George P&L.",
+    "terse": "who told shankman george p&l",
+    "indirect": "Jeff mentioned someone from Greg's side gave him a heads-up about a P&L issue. Who was it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:d4a48abf17d4891d"
+   ],
+   "evidence": [
+    "Darren and Trena for your review."
+   ],
+   "answer": "Darren (Maloney) and Trena (McFarland)",
+   "wordings": {
+    "question": "Who prepared the presentation for launching softs trading on EOL?",
+    "imperative": "Tell me who put together the EOL softs presentation.",
+    "terse": "eol softs presentaton who prepared",
+    "indirect": "Greg has questions about the pitch to trade agricultural softs online. Who built the deck?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:900dce8f97a56ddb"
+   ],
+   "evidence": [
+    "\"MARCELA WHITE\" <JETCHART@TAVAERO.COM>"
+   ],
+   "answer": "Marcela White at Tavaero (jet charter)",
+   "wordings": {
+    "question": "Who was my contact at the jet charter company for Greg's October 2000 trip?",
+    "imperative": "Tell me who I dealt with at Tavaero about the plane.",
+    "terse": "jet charter contact name tavareo",
+    "indirect": "I need to ask the charter folks for another detail about the plane. Who was I working with there?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "gmail:7d68dad60aa8cf66"
+   ],
+   "evidence": [
+    "Please mark your calendars for the July 10, 2001 PRC meeting"
+   ],
+   "answer": "July 10, 2001, 8:00am-5:00pm",
+   "wordings": {
+    "question": "When is the mid-year PRC session to prereview vice presidents?",
+    "imperative": "Tell me the date of the summer PRC session for vice presidents.",
+    "terse": "prc meetng date vp prereview",
+    "indirect": "I'm blocking Greg's calendar for the all-day performance review session. What day is it?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "gmail:29559841ee85c666"
+   ],
+   "evidence": [
+    "every Tuesday @ 3:00 p.m. in EB3321"
+   ],
+   "answer": "Tuesdays at 3:00 pm, March 6 through March 27, 2001",
+   "wordings": {
+    "question": "What day and time did I schedule Greg's budget sessions for March 2001?",
+    "imperative": "Tell me the schedule for the March budget sessions Greg asked for.",
+    "terse": "march budget meetngs time",
+    "indirect": "An executive's assistant is asking when her boss needs to be free for Greg's spending reviews. What slot is it?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:2b7e2737ead9534e"
+   ],
+   "evidence": [
+    "in Houston, July the 30th, 9:00 a.m."
+   ],
+   "answer": "July 30, 2001 at 9:00 a.m.",
+   "wordings": {
+    "question": "When is Greg meeting Norman Packard?",
+    "imperative": "Tell me the date and time of the Packard meeting Vince set up.",
+    "terse": "packard meeting dat",
+    "indirect": "I need to make sure Greg's morning is clear for the forecasting firm's visit. When is it?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "gmail:959ff9b77041a277"
+   ],
+   "evidence": [
+    "from Friday, June 22, 2001 at 10:30 P.M. until Saturday June 23, 2001 at 2:30"
+   ],
+   "answer": "Friday June 22, 2001 10:30 PM to Saturday June 23, 2001 2:30 AM",
+   "wordings": {
+    "question": "When was the outage for applications on the R: drive?",
+    "imperative": "Tell me the window for the R drive maintenance outage.",
+    "terse": "r drive outage tme",
+    "indirect": "Greg wanted to run Sitara late one weekend in June. When would it be unavailable?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:900dce8f97a56ddb"
+   ],
+   "evidence": [
+    "Sunday, Oct. 15.  Can you give me the tail # of that plane?"
+   ],
+   "answer": "Sunday, October 15, 2000",
+   "wordings": {
+    "question": "When was I arranging a car to pick up Greg and Mary from the charter flight?",
+    "imperative": "Tell me the date of the car pickup for Greg and Mary.",
+    "terse": "greg mary car pikup date",
+    "indirect": "The driver wants to know which day he collected the Whalleys at the plane. When was it?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "gmail:7c8e0daf14c10f78",
+    "gmail:203fc544fd7c9472",
+    "gmail:14e8e3b8295631a6"
+   ],
+   "evidence": [
+    "Risk for June 1, 2001.",
+    "and VaR for June 8, 2001.",
+    "Risk and VaR for June 12, 2001."
+   ],
+   "answer": "The June 1, June 8 and June 12, 2001 violation memos",
+   "wordings": {
+    "question": "Which Enron Americas gas trading violation memos came to Greg in June 2001?",
+    "imperative": "List the gas trading violation memos sent for Greg's signature.",
+    "terse": "gas tradng violation memos june",
+    "indirect": "Chris Abel says some signed hard copies never came back. Which limit-breach memos were sent over?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "gmail:a1aab7ece6fd2f27",
+    "gmail:f4b5ae3c26e8dacc"
+   ],
+   "evidence": [
+    "Yesterday's hearing confirmed imminent death of SoCal MOU",
+    "Well, we beat the wires by a good three hours on this one."
+   ],
+   "answer": "The June 20 California update and the Plan R 'beat the wires' note",
+   "wordings": {
+    "question": "Which California updates did Robert Johnston send Greg?",
+    "imperative": "List Robert Johnston's California intelligence notes.",
+    "terse": "robert johnston califronia updates",
+    "indirect": "Greg wants to reread the political intel on the California utility crisis. What reports came in?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "gmail:7e1279bcf0bfc296",
+    "gmail:3ba2c8a1d616a957"
+   ],
+   "evidence": [
+    "What is the structured derivatives portfolio and what is in it?",
+    "I am looking to change the loss violation reporting"
+   ],
+   "answer": "Greg's question and Richard Lewis's reply",
+   "wordings": {
+    "question": "Which emails make up Greg's exchange with Richard Lewis about the UK trading loss?",
+    "imperative": "List the messages between Greg and Richard Lewis about the London book loss.",
+    "terse": "richard lewis uk p/l thred",
+    "indirect": "I'm assembling the paper trail on that December 2000 London trading loss. Which messages do we have?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "gmail:47af3d05cf41fbe5",
+    "gmail:679720a9dc105075"
+   ],
+   "evidence": [
+    "Attached is a draft press release for the steel group.",
+    "I do NOT want to announce this when it happens."
+   ],
+   "answer": "Eric Thode's draft for review and Jeff McMahon's objection",
+   "wordings": {
+    "question": "Which emails covered the steel industry swaps press release?",
+    "imperative": "List the messages about announcing the steel financial swaps.",
+    "terse": "steel swaps pres release emails",
+    "indirect": "Corporate PR is asking about the metals-sector announcement from December 2000. What's on file?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "gmail:9bf40119a6ab9898",
+    "gmail:f2dcf8dde18df07d"
+   ],
+   "evidence": [
+    "interview with Jeff Skilling on The Players segment",
+    "Join him for an Office of the Chairman \"open mike\" session today"
+   ],
+   "answer": "The CNN Business Unusual interview and the eSpeak open mike session",
+   "wordings": {
+    "question": "Which announcements were about Jeff Skilling appearances in May 2001?",
+    "imperative": "List the announcements promoting Jeff Skilling events.",
+    "terse": "skiling appearances may 2001",
+    "indirect": "Greg wants to catch whatever the CEO did publicly in late May. Which notices went out?"
+   }
+  }
+ ]
+}

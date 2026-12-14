@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:hodge-j",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:5dbb5c43ab5af108"
+   ],
+   "evidence": [
+    "sell no more than 2,500 NYMEX natural gas futures contracts"
+   ],
+   "answer": "No more than 2,500 NYMEX gas futures contracts",
+   "wordings": {
+    "question": "How many NYMEX gas futures contracts did ENA want to sell through the re-established Paribas account?",
+    "imperative": "Tell me the maximum number of futures contracts ENA planned to sell through Paribas.",
+    "terse": "paribas acount max futures contracts",
+    "indirect": "I'm setting up the brokerage account for the storage hedge again and need the contract cap Ed mentioned to me."
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:823eeb764a763c66"
+   ],
+   "evidence": [
+    "need to order an additional 128 megs of memory"
+   ],
+   "answer": "An additional 128 MB of memory",
+   "wordings": {
+    "question": "How much extra memory needed to be ordered for Genia's laptop?",
+    "imperative": "Find how much additional memory was requested for Genia's laptop.",
+    "terse": "genia laptop memry how much",
+    "indirect": "IT is asking what upgrade I approved for my assistant's broken laptop a while back; what size was it?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:7d317be82a5f1dfd"
+   ],
+   "evidence": [
+    "This volume should be reduced to 69,551"
+   ],
+   "answer": "69,551 Dth (down from 109,718)",
+   "wordings": {
+    "question": "What was the revised October volume for JML Oil & Gas after CNR's estimate revision?",
+    "imperative": "Pull up the reduced October volume for JML Oil & Gas.",
+    "terse": "jml oil octobr revised volume",
+    "indirect": "The October metered supply numbers from CNR for that small producer changed; what figure should we be using now?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:47c88a2f212f3696"
+   ],
+   "evidence": [
+    "creating a total credit due to Colonial of $103,050"
+   ],
+   "answer": "$103,050 credit due to Colonial",
+   "wordings": {
+    "question": "What total credit was owed to Colonial after the March 2001 recall volumes were zeroed out?",
+    "imperative": "Tell me the credit amount due to Colonial from the recall reconciliation.",
+    "terse": "colonial recal credit amount",
+    "indirect": "I'm trying to close out that receivables mess with the Colonial recalls; how much did Scott say we owe them?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:6e857f2c83b848f7"
+   ],
+   "evidence": [
+    "intention to exercise our right of first refusal for the subject contract"
+   ],
+   "answer": "ENA intended to exercise its right of first refusal",
+   "wordings": {
+    "question": "What did I notify Columbia Gas Transmission about regarding FTS agreement 67207?",
+    "imperative": "Find what I told Columbia about our intentions on FTS contract 67207.",
+    "terse": "fts 67207 columbia notfication",
+    "indirect": "Columbia is asking whether we ever responded about that expiring transport contract; what did we tell them we were doing?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:b7cddd86d5fa51d1"
+   ],
+   "evidence": [
+    "They are looking for firm supply to the gate at a NYMEX based price."
+   ],
+   "answer": "Firm supply to the gate at a NYMEX-based price",
+   "wordings": {
+    "question": "What kind of supply and pricing were the COH 5-2 and COH 7-3 facilities looking for?",
+    "imperative": "Tell me what service and price basis Alliance Energy Services wanted quoted for the COH facilities.",
+    "terse": "coh 5-2 7-3 quote suply type",
+    "indirect": "I'm putting together a bid for those two Ohio facilities Aiysha sent load profiles for; what were they after?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:23b0623895dd092e"
+   ],
+   "evidence": [
+    "extremely interested in an early termination of the Enron/AGLES contract"
+   ],
+   "answer": "Sequent wants early termination of the Enron/AGLES VNG asset management contract",
+   "wordings": {
+    "question": "What did Sequent say it wanted regarding the Enron/AGLES contract covering VNG asset management?",
+    "imperative": "Find Sequent's position on the VNG asset management agreement with Enron.",
+    "terse": "sequent vng contract early terminaton",
+    "indirect": "Before we commit the Virginia assets to new term deals, I need to know whether the counterparty still wants out of the agreement."
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:d0b7a867f2e4994c"
+   ],
+   "evidence": [
+    "\"Joseph Forbes\" <jjforbes@duke-energy.com>"
+   ],
+   "answer": "Joseph Forbes of Duke",
+   "wordings": {
+    "question": "Who at Duke sent me the master gas agreement meant to replace the GISB?",
+    "imperative": "Tell me who from Duke sent over the proposed master gas agreement.",
+    "terse": "who at duke sent master gas agrement",
+    "indirect": "I need to call the Duke lawyer back about the collateral language in their new master contract; who was it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:5be82b36e47f5ba3"
+   ],
+   "evidence": [
+    "From: Geoff Storey <geoff.storey@enron.com>"
+   ],
+   "answer": "Geoff Storey",
+   "wordings": {
+    "question": "Who asked me to pull the force majeure language for the firm term trades in Chicago?",
+    "imperative": "Find who requested force majeure provisions for the Chicago firm trades.",
+    "terse": "who wanted force majure language chicago",
+    "indirect": "I've pulled the firm contracts for El Paso, Aquila, Duke and the rest; who was waiting on them?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:39d1981477f26895"
+   ],
+   "evidence": [
+    "Rick B. Antonoff"
+   ],
+   "answer": "Rick Antonoff of Cadwalader, Wickersham & Taft",
+   "wordings": {
+    "question": "Who drafted the letter to Bethlehem Steel's counsel about the utility order?",
+    "imperative": "Tell me which outside lawyer prepared the draft letter to Bethlehem's counsel.",
+    "terse": "who drafted bethlehem leter",
+    "indirect": "I owe outside counsel comments on that steel company letter before it goes out; who was holding it?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:203d96cbc145440a"
+   ],
+   "evidence": [
+    "\"James Jessee\" <james.jessee@piedmontng.com>"
+   ],
+   "answer": "Jim Jessee of Piedmont",
+   "wordings": {
+    "question": "Who at Piedmont sent out the capacity release RFP that Phil forwarded?",
+    "imperative": "Find the Piedmont contact who sent the capacity RFP documents.",
+    "terse": "piedmont capcity rfp contact",
+    "indirect": "I have a question about the rates and fuel in that Carolina utility's release offering; who should I call?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:593c1268a41bc24c"
+   ],
+   "evidence": [
+    "From: Joann Collins <joann.collins@enron.com>"
+   ],
+   "answer": "Joann Collins",
+   "wordings": {
+    "question": "Who was covering CNG/Iroquois and CGAS scheduling on the weekend of June 9 and 10?",
+    "imperative": "Tell me who had weekend coverage for CNG/IROQ and CGAS on June 9-10.",
+    "terse": "weekend coverge cng cgas june 9",
+    "indirect": "Something broke on the Columbia and CNG nominations that June weekend; who was on call?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:713f902e6c79ce77"
+   ],
+   "evidence": [
+    "From: Jason R (Credit) Williams"
+   ],
+   "answer": "Jason Williams (Credit)",
+   "wordings": {
+    "question": "Who asked me what to do about the unconfirmed unwind leg of the Superior Natural Gas deal?",
+    "imperative": "Find who from Credit sent me the Superior Natural Gas confirmation.",
+    "terse": "superior natrual gas unwind who asked",
+    "indirect": "Someone in credit was waiting on me about an unsigned confirm and an unwind that never got confirmed; who was it?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:146a7ef7b676504d"
+   ],
+   "evidence": [
+    "From: Ephross, Joel"
+   ],
+   "answer": "Joel Ephross",
+   "wordings": {
+    "question": "Who proposed amending the Transfer Agreement to carve master netting counterparties out of the receivables financing?",
+    "imperative": "Tell me whose approach on the master netting and receivables financing issue I said sounded good.",
+    "terse": "who proposed transfer agreemnt carve out",
+    "indirect": "I told a colleague his plan for the QSPE amendment was fine and offered to help; whose plan was that?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:9a3d0e194328b6c9"
+   ],
+   "evidence": [
+    "Your scheduled Outlook Migration Date is THE EVENING OF : Monday, June 11th"
+   ],
+   "answer": "Evening of Monday, June 11 (2001)",
+   "wordings": {
+    "question": "When was my Outlook migration scheduled?",
+    "imperative": "Tell me the date of my scheduled Outlook migration.",
+    "terse": "outlook migraton date",
+    "indirect": "I need to make sure my calendar and contacts are saved before the switch to the new email system; when is it happening?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:013f1ebf59009a45"
+   ],
+   "evidence": [
+    "Outage Commences: November 16, 2001 @ 8:00pm CST"
+   ],
+   "answer": "Nov 16, 2001 8pm CST to Nov 19, 2001 2am CST",
+   "wordings": {
+    "question": "When were all the SAP systems going down for the storage hardware upgrade?",
+    "imperative": "Find the start time of the SAP-wide outage for the storage upgrade.",
+    "terse": "sap outage storage upgrde when",
+    "indirect": "I need to submit expenses through iPayit before the systems go dark that weekend; when does the shutdown begin?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:011fe95c2c02e2e3"
+   ],
+   "evidence": [
+    "A power outage will occur in Enron Center South on Saturday, October 20, 2001"
+   ],
+   "answer": "Saturday, October 20, 2001",
+   "wordings": {
+    "question": "When was the power outage in Enron Center South for the electrical riser repairs?",
+    "imperative": "Tell me the date of the Enron Center South power shutdown.",
+    "terse": "ecs power outge date",
+    "indirect": "I wanted to work from the new building that weekend in October; which day will the power be off for the storm repairs?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:75ed5cf0914b9b8b"
+   ],
+   "evidence": [
+    "by COB Monday, 12/17"
+   ],
+   "answer": "COB Monday, December 17 (2001)",
+   "wordings": {
+    "question": "By when did Dana Bivins Brown want committee public service activities for the Trends article?",
+    "imperative": "Find the deadline for sending our committee's public service info for the ABA Trends piece.",
+    "terse": "trends artcle deadline aba",
+    "indirect": "I'd like our committee mentioned in the ABA section newsletter; how long do I have to send something in?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:98c4960f8fd4b40b"
+   ],
+   "evidence": [
+    "scheduled to occur the evening of June 9th 2001 starting from 7:00 p.m.(CT)"
+   ],
+   "answer": "Evening of June 9, 2001, from 7 p.m. CT",
+   "wordings": {
+    "question": "When was the network interconnection between Enron Center South and Enron Center North scheduled?",
+    "imperative": "Tell me when the ECS to ECN network hookup was happening.",
+    "terse": "ecs ecn network interconection when",
+    "indirect": "IT was linking the new building's network to the old backbone and I want to avoid working remotely then; what night was it?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:c34a937d807fa0b7"
+   ],
+   "evidence": [
+    "kick-off meeting this morning (12/12/01) at 10:00 AM"
+   ],
+   "answer": "December 12, 2001 at 10:00 AM",
+   "wordings": {
+    "question": "When was Ed McMichael's gas contract review kick-off meeting?",
+    "imperative": "Tell me the date and time of the physical gas contract review kick-off.",
+    "terse": "gas contract reveiw kickoff time",
+    "indirect": "I was picked to review some physical gas contracts after the bankruptcy; when did the first meeting on that happen?"
+   }
+  }
+ ]
+}

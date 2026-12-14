@@ -1,0 +1,363 @@
+{
+ "corpus": "stackexchange:opensource.stackexchange.com",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "forum:14563"
+   ],
+   "evidence": [
+    "links with the non-free Fraunhofer AAC library"
+   ],
+   "answer": "The FFmpeg build used --enable-nonfree and links the Fraunhofer AAC library",
+   "wordings": {
+    "question": "Why was the FFmpeg build bundled with SoX considered non-free?",
+    "imperative": "Tell me what made that FFmpeg build non-free in the SoX licensing discussion.",
+    "terse": "why ffmpeg build non-fre sox",
+    "indirect": "We ship an audio tool and someone claims our bundled encoder build needs a commercial license. What was the reason given in that similar case?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "forum:10249"
+   ],
+   "evidence": [
+    "html2canvas contains code from Microsoft's TypeScript project"
+   ],
+   "answer": "Microsoft's TypeScript (Apache 2.0)",
+   "wordings": {
+    "question": "Whose code did I say was included in html2canvas?",
+    "imperative": "Pull up my answer about where the borrowed code in html2canvas came from.",
+    "terse": "html2canvs included code from",
+    "indirect": "A colleague wants to use that screenshot-rendering JS library in a product and is puzzled by the extra license text in it. What did I find was embedded in it?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "forum:13430"
+   ],
+   "evidence": [
+    "consider just using the Apache-2.0 license"
+   ],
+   "answer": "Apache-2.0",
+   "wordings": {
+    "question": "Which existing license did amon recommend instead of adding a misrepresentation clause to BSD-3?",
+    "imperative": "Tell me the license amon suggested for a GPL-compatible permissive license with modification-notice terms.",
+    "terse": "bsd misrepresentation clause altrnative license",
+    "indirect": "I want a permissive license that makes people mark their changes but stays GPLv3-compatible. What ready-made option was suggested?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "forum:9223"
+   ],
+   "evidence": [
+    "roughly 20,000 requests per day"
+   ],
+   "answer": "About 20,000 requests per day",
+   "wordings": {
+    "question": "How many requests per day did the card-game API owner say it gets?",
+    "imperative": "Find the daily request volume mentioned for the API someone wanted to open source.",
+    "terse": "api requets per day open source",
+    "indirect": "I'm comparing traffic for hobby APIs whose owners were asked to publish their PHP code. How busy was that one?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "forum:14206"
+   ],
+   "evidence": [
+    "you need to buy min.io's commercial license"
+   ],
+   "answer": "Buy min.io's commercial license",
+   "wordings": {
+    "question": "What did ruben2020 say you need to do to use min.io in closed-source software?",
+    "imperative": "Tell me what's required to use min.io in a proprietary product according to that AGPL answer.",
+    "terse": "minio closed sorce requirement",
+    "indirect": "We're building a proprietary social app on top of an object store that's dual licensed. What did the answer say we'd have to do?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "forum:12444"
+   ],
+   "evidence": [
+    "create an issue asking for a preferred security contact"
+   ],
+   "answer": "isopach",
+   "wordings": {
+    "question": "Who said to open a public issue asking for a security contact when a GitHub project has no security policy?",
+    "imperative": "Find who answered with GitHub's advice on reporting a vulnerability to a repo without a policy.",
+    "terse": "who answred github securty contact",
+    "indirect": "I found a bug that could be exploited in someone's repo and there's no disclosure process listed. Who pointed to GitHub's official guidance?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "forum:8551"
+   ],
+   "evidence": [
+    "not possible to publish Free/Libre and Open Source software"
+   ],
+   "answer": "oxr463",
+   "wordings": {
+    "question": "Who claimed that open source software can't be published on Apple's App Store?",
+    "imperative": "Tell me who answered that FLOSS apps cannot go on the Apple store.",
+    "terse": "who said foss not on app stor",
+    "indirect": "We want to release our GPL mobile app on iPhone. Who argued that Apple's DRM makes that impossible, citing the VLC removal?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "forum:14125"
+   ],
+   "evidence": [
+    "I would steer clear of anything related to GPL"
+   ],
+   "answer": "Michael Kay",
+   "wordings": {
+    "question": "Who advised steering clear of the GPL entirely in the linking exceptions discussion?",
+    "imperative": "Find who said to avoid anything GPL-related because of its preamble.",
+    "terse": "who said avoid gpl preambel",
+    "indirect": "A friend wants a copyleft-with-exception license but doesn't share the FSF's philosophy. Who told someone in that situation to stay away from it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "forum:11258"
+   ],
+   "evidence": [
+    "port ext-4 to Minix 3"
+   ],
+   "answer": "OLNG",
+   "wordings": {
+    "question": "Who asked about porting the GPL ext4 filesystem to MINIX 3 and selling devices with it?",
+    "imperative": "Tell me who posted the question about ext4 on MINIX.",
+    "terse": "who asked ext4 minx port",
+    "indirect": "We're considering shipping hardware running a BSD-style OS with a copyleft filesystem driver added. Who asked about that exact scenario?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "forum:10485"
+   ],
+   "evidence": [
+    "it's a dependency like any other component"
+   ],
+   "answer": "Mureinik",
+   "wordings": {
+    "question": "Who answered whether a web browser counts as a dependency of an application?",
+    "imperative": "Find who explained when a browser is or isn't a dependency.",
+    "terse": "who answerd browser dependancy",
+    "indirect": "I'm listing third-party components for a web app's compliance report and unsure whether to include the browser. Who addressed that?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "forum:8972"
+   ],
+   "evidence": [
+    "Posted by Dimitra Fuller on 2019-10-30T18:17:30.827"
+   ],
+   "answer": "30 October 2019",
+   "wordings": {
+    "question": "When was the question about shipping MongoDB in an installer for a SaaS product under the AGPL posted?",
+    "imperative": "Tell me when Dimitra Fuller asked about MongoDB and AGPL for SaaS.",
+    "terse": "mongodb agpl saas questoin date",
+    "indirect": "Our installer bundles an unmodified database server and we deliver the product as a hosted service. When did someone ask the same licensing question?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "forum:12153"
+   ],
+   "evidence": [
+    "Posted by gcaptain on 2021-09-26T04:58:29.377"
+   ],
+   "answer": "26 September 2021",
+   "wordings": {
+    "question": "When did someone ask about putting an MIT-licensed folder inside an MPL 2.0 repo?",
+    "imperative": "Find the date of the question about an MIT utilities directory in an MPL project.",
+    "terse": "mit folder in mpl repo whne",
+    "indirect": "I want one subfolder of my weak-copyleft project to be permissive. When was that similar question asked?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "forum:14117"
+   ],
+   "evidence": [
+    "Posted by Chris Sears on 2023-07-06T13:43:49.813"
+   ],
+   "answer": "6 July 2023",
+   "wordings": {
+    "question": "When was the question about hosting CC BY-NC-ND photos on a commercial stock photo site posted?",
+    "imperative": "Tell me when Chris Sears asked about mixing NonCommercial-NoDerivatives photos with paid stock.",
+    "terse": "cc by-nc-nd stock photso when",
+    "indirect": "I'm planning a photo site that mixes free and paid images and worried about the non-commercial ones. When did someone raise that?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "forum:11391"
+   ],
+   "evidence": [
+    "Posted by RauschkugelxD on 2021-03-05T16:42:44.630"
+   ],
+   "answer": "5 March 2021",
+   "wordings": {
+    "question": "When did the student team ask about the copyright status of illustrations in their MIT-licensed app?",
+    "imperative": "Find when the question about artwork in an MIT app from a German student project was posted.",
+    "terse": "mit app ilustrations question date",
+    "indirect": "Our app has drawings made by the team and we're unsure whether the code license covers them. When did someone ask about the same thing?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "forum:9474"
+   ],
+   "evidence": [
+    "Posted by planetmaker on 2020-03-16T14:33:19.220"
+   ],
+   "answer": "16 March 2020",
+   "wordings": {
+    "question": "When did planetmaker answer whether an author can keep AGPL code private on a university server?",
+    "imperative": "Tell me when planetmaker posted about the sole author not being bound by their own AGPL.",
+    "terse": "planetmaker agpl univeristy answer date",
+    "indirect": "I host my own copyleft network software on my employer's servers without publishing it. When was the answer saying the original author isn't bound by their own license?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "forum:14644",
+    "forum:12185",
+    "forum:11377"
+   ],
+   "evidence": [
+    "They just must be able to provide their own version.",
+    "your specification and the code that implements it",
+    "copying your license obligations along with it"
+   ],
+   "answer": "LGPL static/dynamic linking, design system license, modified code definition",
+   "wordings": {
+    "question": "Which answers did Bart van Ingen Schenau write?",
+    "imperative": "List all of Bart van Ingen Schenau's answers.",
+    "terse": "bart van ingen schenau answrs",
+    "indirect": "One regular gives very crisp, short legal-ish takes and I want to reread all of his. What has Bart posted?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "forum:13450",
+    "forum:13430",
+    "forum:7940"
+   ],
+   "evidence": [
+    "the end user must be able to modify the LGPL-covered components",
+    "such a license would be compatible with GPL-3.0",
+    "The safest approach is to assume that your snippets might"
+   ],
+   "answer": "LGPL linking, BSD misrepresentation clause, GPL tutorial snippets",
+   "wordings": {
+    "question": "Which answers has amon posted?",
+    "imperative": "List every answer by amon.",
+    "terse": "amon answres",
+    "indirect": "I keep finding thorough answers from the same person on linking and compatibility. Which ones did amon write?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "forum:10046",
+    "forum:10385",
+    "forum:10726"
+   ],
+   "evidence": [
+    "The Commons Clause adds restrictions not present in the AGPL.",
+    "you may issue simultaneous licenses for others",
+    "there do exist licenses that broadly endeavor to make a work"
+   ],
+   "answer": "Commons Clause with AGPL, personal license exception, non-FOSS public licenses",
+   "wordings": {
+    "question": "Which answers did apsillers write?",
+    "imperative": "List all the answers from apsillers.",
+    "terse": "apsilers answers",
+    "indirect": "There's one contributor who often cites FSF pages and I want all of his posts in one place. What has apsillers answered?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "forum:10385",
+    "forum:10389"
+   ],
+   "evidence": [
+    "Ensure you have not already signed a blanket agreement",
+    "you should talk to your employer about it"
+   ],
+   "answer": "apsillers' and Jason Goemaat's answers",
+   "wordings": {
+    "question": "Which answers were given to the question about an author granting their employer a special license exception for their own GPL code?",
+    "imperative": "List the answers about an author carving out a license exception for their employer.",
+    "terse": "answers personal licence exception employer",
+    "indirect": "I wrote a GPL library on my own time and want my workplace to use it under different terms. Which answers covered that?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "forum:11713",
+    "forum:10053",
+    "forum:12769"
+   ],
+   "evidence": [
+    "uses the python module PySide2 which is under LGPL",
+    "I am using the Qt framework for a personal project",
+    "PyQt is available under the GNU GPLv3 and a commercial license."
+   ],
+   "answer": "PySide2 password app, Qt portfolio project, PyQt license question",
+   "wordings": {
+    "question": "Which questions were about licensing for Qt or its Python bindings?",
+    "imperative": "List the questions asking about Qt, PyQt or PySide licensing.",
+    "terse": "qt pyqt pyside licnse questions",
+    "indirect": "I'm about to build a desktop GUI in Python with that cross-platform toolkit and want to see what licensing questions people already asked. Which were they?"
+   }
+  }
+ ]
+}

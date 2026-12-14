@@ -1,0 +1,355 @@
+{
+ "corpus": "enron:blair-l",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:b4223bd7672d3214"
+   ],
+   "evidence": [
+    "The wire, in the amount of $1,143,231.01"
+   ],
+   "answer": "$1,143,231.01",
+   "wordings": {
+    "question": "How much did we wire to ONEOK after the arbitration award?",
+    "imperative": "Tell me the amount of the ONEOK arbitration wire.",
+    "terse": "oneok arbitraton wire amount",
+    "indirect": "Finance wants the net figure we paid the Oklahoma shipper after the panel ruled. What was it?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:a822e0635e5dc3a1"
+   ],
+   "evidence": [
+    "included the $72,745.13 for April 2000 through June 2001 period"
+   ],
+   "answer": "$72,745.13 for April 2000-June 2001, plus the July and August 2001 invoices",
+   "wordings": {
+    "question": "How much did ONEOK finally pay for the Mt. Jesus drip reimbursement?",
+    "imperative": "Tell me the amount ONEOK paid on the Mt. Jesus drip back-billing.",
+    "terse": "mt jesus drip oneok paymnt",
+    "indirect": "Dave's September letter asked for back reimbursement on a drip location. How much came in?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:d6633b88001fb5df"
+   ],
+   "evidence": [
+    "will revert back to Citizens is $205,755"
+   ],
+   "answer": "$205,755",
+   "wordings": {
+    "question": "How much in outstanding reservation payments reverted to Citizens on the Transwestern capacity release?",
+    "imperative": "Tell me the outstanding reservation amount reverting back to Citizens.",
+    "terse": "citizens reservaton payments outstanding",
+    "indirect": "ENA never paid for the capacity it picked up from Citizens. How much is going back to them?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:5adbabc4034f15d6"
+   ],
+   "evidence": [
+    "South of Plainview and North of Plainview"
+   ],
+   "answer": "Split the Field Area storage group into two regions: South and North of Plainview",
+   "wordings": {
+    "question": "What was decided about dividing the Field Area storage group for allocation?",
+    "imperative": "Tell me the decision on splitting the Field Area storage allocation.",
+    "terse": "field area storage split desicion",
+    "indirect": "Sue is questioning how storage gets allocated in the field zone. What did we agree back in September?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:6592c44ec39be9da"
+   ],
+   "evidence": [
+    "It is a timing issue with true ups from the previous day"
+   ],
+   "answer": "A timing issue: prior-day true-ups aren't done before current-day calculations",
+   "wordings": {
+    "question": "Why haven't we found an automated fix for the FDD balance problem?",
+    "imperative": "Explain what I told Sue was causing the FDD issue.",
+    "terse": "fdd automatd fix why not",
+    "indirect": "Sue's asking again about BP Canada injecting over its contract. What did I say the root cause was?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "gmail:a8981f6e26a943a2"
+   ],
+   "evidence": [
+    "Personal Achievement Award for Raetta"
+   ],
+   "answer": "Raetta",
+   "wordings": {
+    "question": "Who was Rick nominating for a Personal Achievement Award?",
+    "imperative": "Tell me who the confidential achievement award Rick sent Shelley was for.",
+    "terse": "paa award who for",
+    "indirect": "Shelley asked about the recognition Rick and I put in back in September. Who was it for?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "gmail:30f0f21b7a6bcab1"
+   ],
+   "evidence": [
+    "Randy, make sure someone is up to speed on your process"
+   ],
+   "answer": "Randy Janzen",
+   "wordings": {
+    "question": "Who declined the ONEOK meeting set for December 7?",
+    "imperative": "Tell me who couldn't make the ONEOK meeting on December 7.",
+    "terse": "who declined oneok mtg dec 7",
+    "indirect": "We're short someone at the December customer meeting because of an eye surgery. Who was it?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:068780e389a00ea4"
+   ],
+   "evidence": [
+    "Tom Halpin\nEnron Transportation Services"
+   ],
+   "answer": "Tom Halpin",
+   "wordings": {
+    "question": "Who was organizing the Omaha follow-up training on nominations and confirmations that John and I offered?",
+    "imperative": "Tell me who was scheduling our Omaha nom/confirmation training.",
+    "terse": "omaha training nomnations who organizing",
+    "indirect": "John and I offered to fly up and walk folks through the scheduling process. Who was getting people signed up?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:d885f5d9952befd9"
+   ],
+   "evidence": [
+    "Jean McFarland is working on it"
+   ],
+   "answer": "Jean McFarland",
+   "wordings": {
+    "question": "Who is working on the CITRIX and VPN access problem for our home workers?",
+    "imperative": "Tell me who's handling the Road Runner VPN issue.",
+    "terse": "citrix vpn issue who workng",
+    "indirect": "Shirley still can't connect cleanly from home. Who's on the hook to fix it?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:9b50f7f52ee438d5"
+   ],
+   "evidence": [
+    "From: michelle_m_willis@reliantenergy.com"
+   ],
+   "answer": "Michelle Willis of Reliant Energy",
+   "wordings": {
+    "question": "Who from Reliant wrote to Theresa and me after the forum in San Francisco?",
+    "imperative": "Find the Reliant person who emailed Theresa and me after the forum.",
+    "terse": "reliant person forum san fran emial",
+    "indirect": "I want to keep in touch with the regulatory woman I met on the West Coast trip. Who was she?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "gmail:f074900ea0449e57"
+   ],
+   "evidence": [
+    "TW Imbalance meeting on Thursday, January 3, 2002"
+   ],
+   "answer": "Thursday, January 3, 2002 at 8:30 in 42C2",
+   "wordings": {
+    "question": "When is the Transwestern imbalance review meeting?",
+    "imperative": "Tell me when the TW imbalance session with Richard's reports is.",
+    "terse": "tw imbalence mtg when",
+    "indirect": "Richard's bringing updated reports right after the morning meeting. What day was that?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "gmail:222590c5d54d5172"
+   ],
+   "evidence": [
+    "All clean up should be completed by December 31, 2001."
+   ],
+   "answer": "December 31, 2001",
+   "wordings": {
+    "question": "By when did I want the old receivables cleaned up?",
+    "imperative": "Tell me the deadline I gave for the A/R cleanup.",
+    "terse": "a/r cleanup dedline",
+    "indirect": "Alice is going over everyone's old unpaid accounts again. What date did I set for having them resolved?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:b0e307412c0596d9"
+   ],
+   "evidence": [
+    "4 tickets for the Astros game on Thursday,July 12"
+   ],
+   "answer": "Thursday July 12 and Friday July 13, 2001",
+   "wordings": {
+    "question": "What dates were the Astros tickets I offered for customer outings?",
+    "imperative": "Tell me the game dates for the Astros tickets.",
+    "terse": "astros tix dates",
+    "indirect": "Janet wants to bring a customer to the ballgame. Which nights did I have seats for?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "gmail:aad19b5aaa41503c"
+   ],
+   "evidence": [
+    "The season starts Nov. 1, 2001 and runs through March 31, 2002."
+   ],
+   "answer": "November 1, 2001 through March 31, 2002",
+   "wordings": {
+    "question": "When does the Carlton Resolution reporting season run?",
+    "imperative": "Tell me the start and end dates for the Carlton Resolution season.",
+    "terse": "carlton resolutin season dates",
+    "indirect": "The north end reps have to post that daily percentage to the EBB. Over what months?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:830a4b5f44027c62"
+   ],
+   "evidence": [
+    "When: Thursday, July 26, 2001 9:30 AM-10:00 AM"
+   ],
+   "answer": "Thursday, July 26, 2001 at 9:30 AM",
+   "wordings": {
+    "question": "When were Brad and I calling Williams about the Kern/SoCal issue?",
+    "imperative": "Tell me when the call with Brad about the Williams, Kern and SoCal issue was.",
+    "terse": "brad williams kern call time",
+    "indirect": "I set up a call with Mike or Ed about the California interconnect problem. What time was it?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "gmail:b4223bd7672d3214",
+    "gmail:a822e0635e5dc3a1"
+   ],
+   "evidence": [
+    "a wire was sent to ONEOK this afternoon as awarded by the arbitration panel",
+    "a wire from ONEOK was received yesterday"
+   ],
+   "answer": "The arbitration payment wired to ONEOK and the Mt. Jesus drip payment received from ONEOK",
+   "wordings": {
+    "question": "Which emails were about wire transfers between us and ONEOK?",
+    "imperative": "List the messages about ONEOK wires.",
+    "terse": "oneok wire emials",
+    "indirect": "I'm reconciling money that moved between us and the Oklahoma shipper in 2001. Which notes cover those wires?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "gmail:65e25c5caea66b7a",
+    "gmail:51fc8afea0056969"
+   ],
+   "evidence": [
+    "Extended Staff Meeting/EB4102",
+    "1:00 PM - 2:30 PM (Central Standard Time)"
+   ],
+   "answer": "Two entries on 2/21/2001: 9-10 AM in EB4102 and 1-2:30 PM",
+   "wordings": {
+    "question": "Which calendar entries do I have for the extended staff sessions on February 21, 2001?",
+    "imperative": "List my extended staff appointments from Feb 21, 2001.",
+    "terse": "extnded staff mtgs feb 21",
+    "indirect": "I'm checking how much of that February Wednesday went to the big staff sessions. Which entries were there?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "gmail:7d966a9ae95c29d7",
+    "gmail:d6633b88001fb5df"
+   ],
+   "evidence": [
+    "All transactions were awarded at 100% of the applicable maximum tariff rates.",
+    "Citizens recalled this capacity on 11/30/2001"
+   ],
+   "answer": "Elizabeth Brown's capacity release report and Rick's FYI on the Citizens capacity invoices",
+   "wordings": {
+    "question": "Which emails dealt with Transwestern capacity release?",
+    "imperative": "List the messages about TW capacity release transactions.",
+    "terse": "tw capacity releese emails",
+    "indirect": "I'm reviewing who holds released capacity on our western pipe going into 2002. What correspondence do I have?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "gmail:66728708fc36f5fd",
+    "gmail:2c4a51f50f1815be"
+   ],
+   "evidence": [
+    "11:30 AM - 1:00 PM (Central Standard Time)",
+    "Discuss Financial Reporting Needs"
+   ],
+   "answer": "The TW Luncheon and the financial reporting needs meeting with Caroline Barnes/Nancy Carpenter",
+   "wordings": {
+    "question": "What was on my calendar for February 13, 2001?",
+    "imperative": "List my appointments on Feb 13, 2001.",
+    "terse": "calender feb 13 2001",
+    "indirect": "I'm reconstructing a day in mid-February 2001 for my time records. What did I have scheduled?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "gmail:2c4a51f50f1815be",
+    "gmail:2f525c387c801cc8"
+   ],
+   "evidence": [
+    "Discuss Financial Reporting Needs Lynn's OfficeCaroline Barnes/Nancy Carpenter",
+    "To meet in Lynn's office"
+   ],
+   "answer": "The financial reporting needs meeting and the Ava/Demarc allocation meeting",
+   "wordings": {
+    "question": "Which calendar meetings were held in my office?",
+    "imperative": "List the appointments scheduled to meet in my office.",
+    "terse": "meetings in my offce",
+    "indirect": "I'm trying to remember which sessions people came to me for instead of a conference room. Which were they?"
+   }
+  }
+ ]
+}

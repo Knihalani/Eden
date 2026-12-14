@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:steffes-j",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:21cbfdec4d33c8ba"
+   ],
+   "evidence": [
+    "which total almost $404 million dollars"
+   ],
+   "answer": "Almost $404 million",
+   "wordings": {
+    "question": "What was the total of Enron's proof of claim being reconciled against PG&E's books?",
+    "imperative": "Tell me how much Enron's proof of claim against PG&E totaled.",
+    "terse": "pg&e proof of clam total",
+    "indirect": "Before the settlement talks with the California utility next week I need the size of our bankruptcy claim; what was the number?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:2618d21724b64a4b"
+   ],
+   "evidence": [
+    "properly disputed charges are not suppose to be subject to late"
+   ],
+   "answer": "Properly disputed charges should not incur late fees",
+   "wordings": {
+    "question": "What did outside counsel say about SCE charging late fees on disputed direct access bills?",
+    "imperative": "Find the answer Jeane Bennett gave Diann about late fees on disputed SCE bills.",
+    "terse": "sce late fees disputd bills",
+    "indirect": "Southern California Edison is tacking penalties onto bills we're contesting; did our lawyers say they're allowed to?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:e061782c700941ed"
+   ],
+   "evidence": [
+    "the $12 MM Surety Bond currently being requested (#6131506)"
+   ],
+   "answer": "$12 million surety bond (#6131506)",
+   "wordings": {
+    "question": "How large was the surety bond Rogers Herndon asked Gloria about?",
+    "imperative": "Pull up the size of the surety bond being requested in the bond requirement thread.",
+    "terse": "surety bnd amount rogers",
+    "indirect": "Credit is asking whether we ever sorted out that big bond that might be for PG&E; how much was it for?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:db51b7f5c1f9860a"
+   ],
+   "evidence": [
+    "Enron should probably file its own comments rather than sign on"
+   ],
+   "answer": "Enron should file its own comments rather than sign on",
+   "wordings": {
+    "question": "What did I recommend Enron do about the draft joint comments on standard market design?",
+    "imperative": "Find my recommendation on whether Enron should join the SMD joint comments.",
+    "terse": "smd joint coments my recommendation",
+    "indirect": "The other parties are asking if we'll be a signatory on the market design filing; what was my view back then?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:90ad645f5cfa0154"
+   ],
+   "evidence": [
+    "All the marketers objected to the increase in pooling areas"
+   ],
+   "answer": "All marketers objected to more pooling areas; some support for demand charge credits and turnback",
+   "wordings": {
+    "question": "How did the other parties' comments in the El Paso system reallocation case line up with our issues?",
+    "imperative": "Tell me what Becky said the other commenters argued in the El Paso reallocation proceeding.",
+    "terse": "el paso realocation comments marketers",
+    "indirect": "I asked whether we were winning in the pipeline capacity allocation docket; what did the comments show?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:5b4aaf786e44218e"
+   ],
+   "evidence": [
+    "Entergy has joined the SE Trans RTO (Southern, etal)."
+   ],
+   "answer": "SeTrans RTO (with Southern et al.)",
+   "wordings": {
+    "question": "Which RTO did Entergy join, according to Christi?",
+    "imperative": "Tell me which regional transmission organization Entergy signed onto.",
+    "terse": "entergy joind which rto",
+    "indirect": "An Entergy rep wants our support for their new grid operator proposal; which group are they part of now?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:bdc10ab28e1159fd"
+   ],
+   "evidence": [
+    "the celebration will be held at Farrago's"
+   ],
+   "answer": "Farrago's, at Gray and Bagby",
+   "wordings": {
+    "question": "Where was the peaker plant closing party being held?",
+    "imperative": "Find the venue for Don Miller's peaker closing celebration.",
+    "terse": "peaker closng party location",
+    "indirect": "I told Angie I couldn't make the party for the plant sale, but where was it in case my plans change?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:8c7324ce29770540"
+   ],
+   "evidence": [
+    "From: Robert Frank <robert.frank@enron.com>"
+   ],
+   "answer": "Robert (Bob) Frank",
+   "wordings": {
+    "question": "Who laid out the advantages and disadvantages of the ripple claim options in the PNW case?",
+    "imperative": "Tell me who wrote up the pros and cons of filing ripple refund claims versus an offer of proof.",
+    "terse": "who wrote pnw ripple optons",
+    "indirect": "I asked for an analysis of how to handle the Pacific Northwest refund ripple claims; who sent it to me?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:1a8a8ace1c351a36"
+   ],
+   "evidence": [
+    "Danielle Jaussaud"
+   ],
+   "answer": "Danielle Jaussaud, PUC of Texas Market Oversight Division",
+   "wordings": {
+    "question": "Who at the Texas PUC sent me the load schedule data on August overscheduling?",
+    "imperative": "Find who sent the overscheduling load data they wanted to discuss with our QSE.",
+    "terse": "who sent load schedul data puct",
+    "indirect": "Texas regulators want to talk about our QSE overscheduling load last summer; who was my contact there?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:f84bc5646e50a96d"
+   ],
+   "evidence": [
+    "a copy of Brian Redmond's letter that he wants to send to Pat Wood"
+   ],
+   "answer": "Brian Redmond",
+   "wordings": {
+    "question": "Whose letter to Pat Wood did Jean Ryall circulate asking who would handle it?",
+    "imperative": "Tell me who wanted to send the letter to Pat Wood that I said Enron didn't need to send right now.",
+    "terse": "whos leter to pat wood",
+    "indirect": "Someone in the business wanted to write directly to the FERC chairman and I held it back; whose letter was that?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:21b1a5ae113dcfa5"
+   ],
+   "evidence": [
+    "From: Bryan Gottfredson <bryan.gottfredson@enron.com>"
+   ],
+   "answer": "Bryan Gottfredson",
+   "wordings": {
+    "question": "Who sent me the October monthly updates for GA, EES and ENA?",
+    "imperative": "Find who prepared the three October monthly updates.",
+    "terse": "who sent octber monthly updates",
+    "indirect": "I'm missing Montovano's data in the monthly reports; who puts those together for me?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:fb012aa64e51e89b"
+   ],
+   "evidence": [
+    "Mike ext. 57634"
+   ],
+   "answer": "Michael Roan",
+   "wordings": {
+    "question": "Who circulated the final draft of the EPMI/EES ICAP paper?",
+    "imperative": "Tell me who was running the draft installed capacity paper for comment.",
+    "terse": "who drafted icap papr",
+    "indirect": "I want to suggest changes to our capacity market position paper before it's filed; who owns the draft?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:c53df2e79c802c35"
+   ],
+   "evidence": [
+    "I propose that we file comments in this case similar to the position we took"
+   ],
+   "answer": "Donna Fulton",
+   "wordings": {
+    "question": "Who proposed that we file comments on the Translink filing like our position in the DTE case?",
+    "imperative": "Find who suggested Enron comment on Translink the way it did in the DTE/ITC case.",
+    "terse": "who proposd translink comments",
+    "indirect": "The Midwest Coalition asked us to look at that new transmission company filing; who on our team was taking the lead?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:3da7a9e41c6006fd"
+   ],
+   "evidence": [
+    "Becky is going to get on the EPSA call tomorrow"
+   ],
+   "answer": "Becky (Rebecca Cantrell)",
+   "wordings": {
+    "question": "Who did I say would tell EPSA that we're ok with the pipeline capacity recall NOPR?",
+    "imperative": "Tell me who was going to represent our view on the EPSA call about the capacity recall rulemaking.",
+    "terse": "who on epsa call capacty recall",
+    "indirect": "ENA and EPSA disagreed on the capacity recall proposal; who was supposed to deliver our message to the trade group?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:02131b57d6f5324f"
+   ],
+   "evidence": [
+    "get this letter to the PUCT no later than 12/28/01"
+   ],
+   "answer": "No later than December 28, 2001",
+   "wordings": {
+    "question": "By when did EES have to send the PUCT the letter showing we tested systems with ERCOT?",
+    "imperative": "Tell me the deadline for the ERCOT testing letter to the Texas PUC.",
+    "terse": "puct ercot testng letter deadline",
+    "indirect": "Our Texas retail certification depends on a filing about systems testing; when is it due?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:a1fb10476abcbf85"
+   ],
+   "evidence": [
+    "intends to publish the last survey on Wednesday, January 2, 2002"
+   ],
+   "answer": "Wednesday, January 2, 2002",
+   "wordings": {
+    "question": "When will AGA publish its last weekly storage survey?",
+    "imperative": "Find the date of the final AGA storage report.",
+    "terse": "aga storage survy last date",
+    "indirect": "The traders rely on the gas association's weekly inventory numbers; when do those stop coming out?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:db7caf0aca3a2586"
+   ],
+   "evidence": [
+    "no later than noon on Wednesday, October 3rd"
+   ],
+   "answer": "Noon, Wednesday October 3 (comments due October 5)",
+   "wordings": {
+    "question": "By when did changes to the EPSA draft comments on the information disclosure NOPR need to reach Jackie Gallagher?",
+    "imperative": "Tell me the deadline for sending edits on EPSA's information disclosure comments.",
+    "terse": "epsa info disclosre comments edits due",
+    "indirect": "I chair the committee on that FERC filing requirements rulemaking; when do members have to get their changes in?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:4fe933b7b034e8ce"
+   ],
+   "evidence": [
+    "Tuesday, Sept 18th, 6:30 - 8:30pm, Carr Barn"
+   ],
+   "answer": "Tuesday, Sept 18, 6:30-8:30pm at Carr Barn",
+   "wordings": {
+    "question": "When is the Georgetown campus recruiting presentation?",
+    "imperative": "Tell me the date and time of the Georgetown recruiting presentation.",
+    "terse": "georgetwn recruiting presentation when",
+    "indirect": "I might help with the campus recruiting push in DC this fall; when is the evening event?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:2320dec7f06caf3d"
+   ],
+   "evidence": [
+    "Testimony by Enron on what it is owed is now not due until October 26."
+   ],
+   "answer": "October 26 (2001)",
+   "wordings": {
+    "question": "When is Enron's testimony on what it is owed in the California refund case now due?",
+    "imperative": "Find the revised due date for Enron's testimony in the California refund proceeding.",
+    "terse": "calif refund testimny due date",
+    "indirect": "The schedule slipped after the prehearing conference; when do we have to put in our numbers on what we're owed?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:290e8faae2b3c720"
+   ],
+   "evidence": [
+    "like we have until Nov. 29"
+   ],
+   "answer": "November 29 (2001)",
+   "wordings": {
+    "question": "What was the deadline to intervene in the MISO filing ER02-290?",
+    "imperative": "Tell me when interventions on the MISO source-and-sink filing were due.",
+    "terse": "miso er02-290 intervntion deadline",
+    "indirect": "Christi may protest the Midwest ISO reservation filing; how long did Exelon think parties had to get in?"
+   }
+  }
+ ]
+}

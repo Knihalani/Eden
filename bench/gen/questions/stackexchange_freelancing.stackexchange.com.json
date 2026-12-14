@@ -1,0 +1,345 @@
+{
+ "corpus": "stackexchange:freelancing.stackexchange.com",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "forum:3898"
+   ],
+   "evidence": [
+    "you should charge $275 ($50 * 5 = $250 + 10% = $275)"
+   ],
+   "answer": "$275 (5 hours at $50/hr plus 10%)",
+   "wordings": {
+    "question": "In the copywriting pricing answer, how much did the example say to charge for a headline that took 5 hours at $50 an hour?",
+    "imperative": "Tell me the price the value-based pricing answer worked out for the 5-hour headline example.",
+    "terse": "headline exmaple price value based",
+    "indirect": "A copywriter asked me how to quote a single headline; what figure did that value-pricing example come to, contingency included?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "forum:2544"
+   ],
+   "evidence": [
+    "freelance rates should be approximately 3 times as large as any employment rate"
+   ],
+   "answer": "About 3 times the employee rate",
+   "wordings": {
+    "question": "What multiple of an employee's hourly rate did I say freelance rates are commonly thought to be?",
+    "imperative": "Find the rule of thumb I gave for how freelance rates compare to employment rates.",
+    "terse": "freelnce rate multiple vs employee",
+    "indirect": "Someone who makes $12 an hour on staff wants to go freelance; what rough multiplier did I mention for their new rate?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "forum:5983"
+   ],
+   "evidence": [
+    "Save up enough for four months, the quit and go for it."
+   ],
+   "answer": "Four months of living costs",
+   "wordings": {
+    "question": "How many months of savings did PaulD recommend having before quitting a job to freelance?",
+    "imperative": "Tell me how many months of living costs PaulD said to save before leaving a job.",
+    "terse": "how many months savngs before quitting",
+    "indirect": "A friend is thinking of quitting their day job to go solo; what savings cushion was recommended on the site?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "forum:10790"
+   ],
+   "evidence": [
+    "a maintenance contract for a decent term, like 5 yrs"
+   ],
+   "answer": "About 5 years, auto-renewing yearly",
+   "wordings": {
+    "question": "When selling code to a client, how long a maintenance contract did Robert Brown suggest getting?",
+    "imperative": "Find the maintenance contract term Robert Brown recommended when you sell your codebase.",
+    "terse": "maintenence contract term when selling code",
+    "indirect": "If I hand over the source to a client for a price, how long should I lock in support work for, according to that answer?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "forum:1828"
+   ],
+   "evidence": [
+    "Yes, that costs me 10% (or I have to charge 10% more"
+   ],
+   "answer": "10%",
+   "wordings": {
+    "question": "What percentage did Tim Lytle say outsourcing his invoicing to oDesk costs him?",
+    "imperative": "Tell me the fee Tim Lytle pays for letting oDesk handle his invoicing.",
+    "terse": "odesk invocing fee percent",
+    "indirect": "I'm sick of chasing invoices and thought about letting a platform do it; what cut did that developer say it takes?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "forum:5858"
+   ],
+   "evidence": [
+    "ie 30% deposit, 30% on this date, 40% on completion"
+   ],
+   "answer": "30% deposit, 30% on a date, 40% on completion",
+   "wordings": {
+    "question": "What payment schedule did PaulD put in his quotations?",
+    "imperative": "Pull up the deposit and milestone percentages PaulD uses in his quotes.",
+    "terse": "pauld paymnet schedule percentages",
+    "indirect": "I'm drafting a quote and want a sensible split between deposit, interim and final payments; what split did someone on the site use?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "forum:4291"
+   ],
+   "evidence": [
+    "give notice to end this contract 90 days from the date of notice"
+   ],
+   "answer": "90 days",
+   "wordings": {
+    "question": "How much notice did joekickback's SLA let either party give to end the contract?",
+    "imperative": "Tell me the notice period in the fixed-term SLA joekickback posted about.",
+    "terse": "sla notic period days canada contractor",
+    "indirect": "A client wants to drop my service agreement early; how long a termination notice did that Canadian contractor's agreement require?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "forum:1836"
+   ],
+   "evidence": [
+    "Posted by Marcin Nabiałek on 2014-05-09T09:24:21.297"
+   ],
+   "answer": "Marcin Nabiałek",
+   "wordings": {
+    "question": "Who was looking for Windows desktop time tracking software after trying Grindstone, Klok 2, Manic Time and Fanurio?",
+    "imperative": "Find the person who asked for a desktop time tracker with a tray timer and idle stop.",
+    "terse": "who wanted desktop time trackng app",
+    "indirect": "I'm hunting for an offline timer app for my own hours; who else on the site went through the same search?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "forum:6313"
+   ],
+   "evidence": [
+    "Posted by morsor on 2016-12-08T08:00:34.723"
+   ],
+   "answer": "morsor",
+   "wordings": {
+    "question": "Who suggested multiplying the estimated hours by a 'risk factor' when quoting a fixed price?",
+    "imperative": "Tell me who recommended adding a risk premium to fixed-price estimates.",
+    "terse": "who said risk factr fixed price",
+    "indirect": "I want to nudge a client toward hourly billing by pricing the fixed bid higher; whose advice was that?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "forum:3053"
+   ],
+   "evidence": [
+    "Posted by Alex on 2015-03-28T00:46:21.233"
+   ],
+   "answer": "Alex",
+   "wordings": {
+    "question": "Who asked whether Slack would work for their small outsourcing team of writers, a programmer, a VA and a PM?",
+    "imperative": "Find who asked about using Slack to replace Gmail, Drive, Dropbox and Skype for a small team.",
+    "terse": "who asked abt slak for small team",
+    "indirect": "My little remote crew's communication is a mess across five tools; who posted about that same problem?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "forum:7955"
+   ],
+   "evidence": [
+    "I made a logo for him.  He said to make it better."
+   ],
+   "answer": "Shehnaz Ameer",
+   "wordings": {
+    "question": "Who was the logo designer whose client cancelled the order without paying and then used the logo on his site anyway?",
+    "imperative": "Tell me who posted about a client using an unpaid logo.",
+    "terse": "who logo desgner client didnt pay",
+    "indirect": "A client just rejected my design and then seemed to use it anyway; who on the site went through exactly that?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "forum:9483"
+   ],
+   "evidence": [
+    "Posted by livingtech on 2019-11-07T22:46:21.187"
+   ],
+   "answer": "livingtech",
+   "wordings": {
+    "question": "Who said they would never deliver lower-quality work just to finish a contract they could no longer properly provide?",
+    "imperative": "Find who advised telling the client early rather than doing poor work to complete a signed contract.",
+    "terse": "who said never do poor qualty work contract",
+    "indirect": "I signed for a job I can't really deliver anymore; who told someone in that spot to talk to the client instead of cutting corners?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "forum:10172"
+   ],
+   "evidence": [
+    "Posted by Valorum on 2021-07-10T16:33:11.557"
+   ],
+   "answer": "Valorum",
+   "wordings": {
+    "question": "Who suggested adding 'binding in honour only' to an MoU with a long-term client?",
+    "imperative": "Tell me who answered the memorandum of understanding question with the sit-down-and-share-minutes approach.",
+    "terse": "who said mou bindng in honour only",
+    "indirect": "I want a non-binding understanding with my regular client about availability; whose answer explained how to word that?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "forum:3492"
+   ],
+   "evidence": [
+    "Posted by Wompguinea on 2015-07-20T03:11:09.760"
+   ],
+   "answer": "Wompguinea",
+   "wordings": {
+    "question": "Who asked whether it's good practice to take half the quote up front as a new web developer in New Zealand?",
+    "imperative": "Find the NZ web developer who asked about charging 50% before starting work.",
+    "terse": "who asked 50% upfrnt nz",
+    "indirect": "I'm deciding whether to demand a deposit before starting a site; who from New Zealand raised that same question?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "forum:7085"
+   ],
+   "evidence": [
+    "I promised myself years ago to never use my powers for evil"
+   ],
+   "answer": "2 August 2017",
+   "wordings": {
+    "question": "When did I post my answer about refusing work for clients whose views I find offensive?",
+    "imperative": "Tell me the date of my answer about quitting or staying with a client whose worldview clashes with mine.",
+    "terse": "when my answr client opinions offensive",
+    "indirect": "I want to point someone to what I once wrote about turning down distasteful clients; when did I write that?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "forum:7448"
+   ],
+   "evidence": [
+    "Posted by Scott on 2017-12-14T12:40:59.963"
+   ],
+   "answer": "14 December 2017",
+   "wordings": {
+    "question": "When did I answer the question about whether you can resell work you commissioned from an artist?",
+    "imperative": "Find the date I posted that artists own what they create unless a contract says otherwise.",
+    "terse": "when did i post artist ip ownersip",
+    "indirect": "A client asked me who owns the art they paid for; when did I last explain that on the site?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "forum:4291"
+   ],
+   "evidence": [
+    "I was served notice to stop working on the project on February 8th"
+   ],
+   "answer": "8 February (2016)",
+   "wordings": {
+    "question": "When was joekickback told to stop working under his SLA?",
+    "imperative": "Tell me the date joekickback was served notice by his client.",
+    "terse": "when was joekickbak served notice",
+    "indirect": "I'm comparing my early-termination situation with that Canadian contractor's; on what date did his client cut him off?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "forum:1408"
+   ],
+   "evidence": [
+    "Posted by Miro on 2014-02-16T21:41:24.313"
+   ],
+   "answer": "16 February 2014",
+   "wordings": {
+    "question": "When did Miro post about his flat-rate client suddenly wanting an itemized breakdown of hours?",
+    "imperative": "Find when Miro asked about providing detailed task information with his monthly invoice.",
+    "terse": "when miro itemizaton invoice post",
+    "indirect": "My retainer client now wants a breakdown of where every hour went; when did someone else ask about that same thing?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "forum:10538"
+   ],
+   "evidence": [
+    "Posted by Stefan Ilikiov on 2022-11-23T16:44:10.450"
+   ],
+   "answer": "23 November 2022",
+   "wordings": {
+    "question": "When was deal.com recommended as a way to secure payments from remote clients?",
+    "imperative": "Tell me when someone suggested deal.com for safe payments with remote clients.",
+    "terse": "when deal.com payment sugestion",
+    "indirect": "I'm nervous about getting paid by an overseas client; when did someone post that escrow-style site suggestion?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "forum:10275"
+   ],
+   "evidence": [
+    "Posted by Lalit Pal on 2021-09-29T09:04:54.867"
+   ],
+   "answer": "29 September 2021",
+   "wordings": {
+    "question": "When did Lalit Pal ask whether bidding early on freelancer.in raises a bid's rank?",
+    "imperative": "Find the date of the question about early bids ranking higher on freelancer.in.",
+    "terse": "when bid early rank freelancer.in qestion",
+    "indirect": "I've noticed my late bids sink in the rankings; when did someone else raise that pattern?"
+   }
+  }
+ ]
+}

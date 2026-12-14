@@ -1,0 +1,355 @@
+{
+ "corpus": "github:huggingface/datasets",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "github:958867627"
+   ],
+   "evidence": [
+    "v2 is 10% faster as compared to v1"
+   ],
+   "answer": "About 10% faster",
+   "wordings": {
+    "question": "How much faster was the multiprocessing version of to_json in bhavitvyamalik's benchmarks?",
+    "imperative": "Tell me the speedup reported for the multi-proc JSON export PR.",
+    "terse": "to_json multiproc speedpu",
+    "indirect": "I'm deciding whether parallel export is worth enabling for a big dump to JSON lines. What gain did the benchmarks on ascent_kb and lama show?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "github:754474660"
+   ],
+   "evidence": [
+    "dummy data ends up being quite large (8.4 MB"
+   ],
+   "answer": "8.4 MB",
+   "wordings": {
+    "question": "How big did the dummy data end up for the WebNLG PR?",
+    "imperative": "Find the dummy data size yjernite mentioned in the WebNLG pull request.",
+    "terse": "webnlg dumy data size",
+    "indirect": "I'm reviewing dataset PRs whose test fixtures are too heavy. How large was the one built from lots of small XML files?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "github:698323989"
+   ],
+   "evidence": [
+    "NYU is switching dataset hosting from Google to FB"
+   ],
+   "answer": "NYU moved GLUE hosting from Google to FB",
+   "wordings": {
+    "question": "Why did the GLUE download URLs need to be updated?",
+    "imperative": "Tell me the reason given for changing the GLUE data URLs.",
+    "terse": "why glue urls chagned",
+    "indirect": "Users are hitting broken download links for the classic benchmark suite. What was behind the hosting change last time?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "github:757839671"
+   ],
+   "evidence": [
+    "Contains 600,000 premise-hypothesis pairs"
+   ],
+   "answer": "600,000 premise-hypothesis pairs",
+   "wordings": {
+    "question": "How many premise-hypothesis pairs does the Filipino NewsPH-NLI dataset contain?",
+    "imperative": "Find the size of the NewsPH-NLI dataset that was added.",
+    "terse": "newsph nli pair cuont",
+    "indirect": "Someone asked me how big the Filipino entailment benchmark built from news articles is. What's the number?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "github:993462274"
+   ],
+   "evidence": [
+    "uses ``Table.cast`` which slows down ``load_from_disk``"
+   ],
+   "answer": "Table.cast was slowing load_from_disk; replace_schema_metadata is faster",
+   "wordings": {
+    "question": "Why did arsarabi want to swap Table.cast for replace_schema_metadata?",
+    "imperative": "Tell me what performance problem the replace_schema_metadata PR was fixing.",
+    "terse": "why replace schema metdata instead of cast",
+    "indirect": "Loading huge saved datasets from disk is slow for a user. What was the cause identified in that earlier metadata-update PR?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "github:875742200"
+   ],
+   "evidence": [
+    "removes the `download` command"
+   ],
+   "answer": "mariosasko",
+   "wordings": {
+    "question": "Who removed the download command from the datasets CLI?",
+    "imperative": "Find who made the PR that dropped the CLI download command and added an env info command.",
+    "terse": "who removed cli downlaod command",
+    "indirect": "A user asks why the command-line tool no longer has a download subcommand. Who made that change?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "github:919092635"
+   ],
+   "evidence": [
+    "Assigned to mariosasko."
+   ],
+   "answer": "mariosasko",
+   "wordings": {
+    "question": "Who was assigned the issue about adding load_dataset_builder?",
+    "imperative": "Tell me who got assigned to implement loading a dataset builder.",
+    "terse": "who assigned load_dataset_bulder",
+    "indirect": "Stas and I discussed being able to inspect a builder's cache dir without downloading. Who ended up owning that work?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "github:805391107"
+   ],
+   "evidence": [
+    "400 Client Error: Bad Request for url"
+   ],
+   "answer": "mwrzalik",
+   "wordings": {
+    "question": "Who reported the 400 error when uploading a community-provided dataset with datasets-cli?",
+    "imperative": "Find who opened the issue about the upload_dataset presign error.",
+    "terse": "who reported upload 400 eror",
+    "indirect": "Someone couldn't push their dataset with the CLI after the Hub moved to a new hosting system. Who reported that?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "github:992676535"
+   ],
+   "evidence": [
+    "When do you plan to publush v1.11.1 release?"
+   ],
+   "answer": "fcakyon",
+   "wordings": {
+    "question": "Who asked when version 1.11.1 would be released?",
+    "imperative": "Tell me who opened the issue asking about the next patch release date.",
+    "terse": "who asked 1.11.1 relase",
+    "indirect": "A downstream package author was waiting on new features since there had been no release in two months. Who was that?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "github:844700910"
+   ],
+   "evidence": [
+    "Issue #2148 opened by marrodion"
+   ],
+   "answer": "marrodion",
+   "wordings": {
+    "question": "Who proposed adding configurable evaluation schemes to the seqeval metric?",
+    "imperative": "Find who opened the issue about supporting IOB2 and strict mode in seqeval.",
+    "terse": "who proposed seqevl options",
+    "indirect": "I want to compute NER scores with strict entity matching. Who offered to implement that option in the metric?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "github:739250624"
+   ],
+   "evidence": [
+    "closed (closed 2020-11-11T15:20:51.000Z)"
+   ],
+   "answer": "11 November 2020",
+   "wordings": {
+    "question": "When was my PR making the dill globals order deterministic for caching closed?",
+    "imperative": "Tell me when my fix for the save_function globals ordering got closed.",
+    "terse": "when dill globals determinstic fix closed",
+    "indirect": "Someone's hashing of functions for the cache changes between runs. When did I land the sorting fix for that?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "github:915286150"
+   ],
+   "evidence": [
+    "opened by lhoestq on 2021-06-08T17:38:47.000Z"
+   ],
+   "answer": "8 June 2021",
+   "wordings": {
+    "question": "When did I open the PR fixing casting of sliced list arrays?",
+    "imperative": "Find the date I opened the PR for sliced ListArray casting.",
+    "terse": "sliced list cast pr dat",
+    "indirect": "Casting a dataset with a Sequence feature used to fail because of pyarrow offsets. When did I put up the fix?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "github:627683386"
+   ],
+   "evidence": [
+    "opened by lbourdois on 2020-05-30T08:52:15.000Z"
+   ],
+   "answer": "30 May 2020",
+   "wordings": {
+    "question": "When was the request to add the French FLUE benchmark first opened?",
+    "imperative": "Tell me when lbourdois asked for FLUE to be added.",
+    "terse": "flue reqeust opened when",
+    "indirect": "I'm writing up the history of French-language benchmarks in the library. When did someone first ask for it?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "github:975210712"
+   ],
+   "evidence": [
+    "opened by smeyerhot on 2021-08-20T02:52:36.000Z"
+   ],
+   "answer": "20 August 2021",
+   "wordings": {
+    "question": "When was the issue about the reddit dataset download timing out opened?",
+    "imperative": "Find the date of the bug report about reddit downloads timing out.",
+    "terse": "reddit downlod timeout issue date",
+    "indirect": "A user's large social-media corpus download keeps failing midway on an external drive. When did someone first report that?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "github:808526883"
+   ],
+   "evidence": [
+    "closed (closed 2021-02-15T14:18:09.000Z)"
+   ],
+   "answer": "15 February 2021",
+   "wordings": {
+    "question": "When was the LJ Speech dataset PR closed?",
+    "imperative": "Tell me when anton-l's LJ Speech PR got closed.",
+    "terse": "lj speach pr closed when",
+    "indirect": "I'm checking when the public-domain text-to-speech corpus landed in the repo. What's the date?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "github:757831035",
+    "github:757839671"
+   ],
+   "evidence": [
+    "This PR adds the Dengue Dataset",
+    "This PR adds the NewsPH-NLI Dataset"
+   ],
+   "answer": "Dengue and NewsPH-NLI",
+   "wordings": {
+    "question": "Which Filipino datasets did anaerobeth add?",
+    "imperative": "List the PRs anaerobeth opened for Filipino datasets.",
+    "terse": "anaerobeth filipno datasets",
+    "indirect": "I'm looking for low-resource Philippine-language benchmarks we already have from the jcblaisecruz02 repo. Which were contributed?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "github:759573610",
+    "github:772940417"
+   ],
+   "evidence": [
+    "The Dutch social media tweets dataset.",
+    "Pls refer to previous PR #1321"
+   ],
+   "answer": "PR #1321 and PR #1621",
+   "wordings": {
+    "question": "Which PRs dealt with the dutch_social dataset?",
+    "imperative": "List the pull requests that added or changed dutch_social.",
+    "terse": "dutch_socail prs",
+    "indirect": "Someone is debugging the Dutch tweet sentiment dataset loader. Which PRs touched it?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "github:627683386",
+    "github:754192491"
+   ],
+   "evidence": [
+    "add the FLUE dataset for francophones",
+    "adds the [FLUE](https://github.com/getalp/Flaubert/tree/master/flue)"
+   ],
+   "answer": "lbourdois's request and jplu's PR",
+   "wordings": {
+    "question": "Which issues and PRs concern the FLUE benchmark?",
+    "imperative": "List everything about adding FLUE.",
+    "terse": "flue benchmrk issues prs",
+    "indirect": "I want to point a French NLP user to the full history of the Flaubert evaluation suite in the repo. Which threads cover it?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "github:992135698",
+    "github:808526883"
+   ],
+   "evidence": [
+    "This PR adds 3 additional classification tasks to SUPERB",
+    "This PR adds the LJ Speech dataset"
+   ],
+   "answer": "SUPERB IC/SI/ER tasks and LJ Speech",
+   "wordings": {
+    "question": "Which speech dataset PRs did anton-l open?",
+    "imperative": "List anton-l's audio dataset pull requests.",
+    "terse": "anton-l speach prs",
+    "indirect": "I'm reviewing audio contributions before our speech sprint. What did that one contributor working on ASR and speaker tasks submit?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "github:641337217",
+    "github:619477367"
+   ],
+   "evidence": [
+    "property function `manual_download_instructions()`",
+    "AWS tests should in general not run for canonical datasets"
+   ],
+   "answer": "Manual download instructions PR and AWS tests PR",
+   "wordings": {
+    "question": "Which PRs did patrickvonplaten open?",
+    "imperative": "List the pull requests from patrickvonplaten.",
+    "terse": "patrickvonplaten pr list",
+    "indirect": "Patrick did some early infrastructure work back when the library was still called nlp. Which of his PRs are there?"
+   }
+  }
+ ]
+}

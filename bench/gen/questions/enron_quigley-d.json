@@ -1,0 +1,361 @@
+{
+ "corpus": "enron:quigley-d",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:c3c473c33ec4514b"
+   ],
+   "evidence": [
+    "They set the margin at 150% more of what it would have been."
+   ],
+   "answer": "150% more than it would have been",
+   "wordings": {
+    "question": "How much higher did EDF Mann, Paribas and Carr Futures London set the margin, according to Cynthia's Nymex settlement notes?",
+    "imperative": "Tell me how far above normal the London brokers set the margin in Cynthia Shoup's settlement update.",
+    "terse": "edf mann paribas margn how much more",
+    "indirect": "Gerri passed along a note about the brokers pulling a fast one on margin over Thanksgiving; by how much did they inflate it?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:99b8fc65fa774ecf"
+   ],
+   "evidence": [
+    "Fimat cut its trading lines from $20 million to $11 million for Enron"
+   ],
+   "answer": "From $20 million to $11 million",
+   "wordings": {
+    "question": "By how much did Fimat cut Enron's trading lines?",
+    "imperative": "Find the old and new trading line amounts Fimat set for Enron.",
+    "terse": "fimat trading lines cut amont",
+    "indirect": "Sarah wanted my read on the mess with the SocGen-owned broker; what did they reduce our lines to?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:d5ce4e3b48bfe75d"
+   ],
+   "evidence": [
+    "My work Number has changed to 713-853-9216."
+   ],
+   "answer": "713-853-9216",
+   "wordings": {
+    "question": "What did I tell Lee Jackson my new office phone number was?",
+    "imperative": "Pull up the changed desk phone number I sent Lee.",
+    "terse": "my new wrk number",
+    "indirect": "Someone needs my current office line after the desk move in December; what is it?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:adafe925e89b26fc"
+   ],
+   "evidence": [
+    "told him we would leave a check for $25 on the back patio"
+   ],
+   "answer": "$25 check on the back patio",
+   "wordings": {
+    "question": "How much did I tell the lawn guy we'd leave for him, and where?",
+    "imperative": "Tell me what payment I arranged to leave for the lawn guy.",
+    "terse": "lawn guy chek amount",
+    "indirect": "The yard man is coming by and Kay asked if I sorted out paying him; what did I tell him?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:8f92675c76318399"
+   ],
+   "evidence": [
+    "Please note that US Steel Corporation was placed on \"Call Credit\" this week."
+   ],
+   "answer": "US Steel Corporation was placed on Call Credit",
+   "wordings": {
+    "question": "Which company was put on Call Credit in the credit watch list for the week of 10/22/01?",
+    "imperative": "Find which counterparty the credit watch list moved to Call Credit that week.",
+    "terse": "who went on call credt week of 10/22",
+    "indirect": "Before I trade with any steel makers I should check credit's latest warning; which company got flagged in late October?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "gmail:7f30e332fccce847"
+   ],
+   "evidence": [
+    "Thought you might want to review it before it is sent to the Egyptians."
+   ],
+   "answer": "Eric Groves",
+   "wordings": {
+    "question": "Who asked me to review the gas price history file before it went to the Egyptian customers?",
+    "imperative": "Tell me who sent me the past gas curve file meant for the Egyptians.",
+    "terse": "who sent histrical gas curves",
+    "indirect": "I've got a customer file sitting in my inbox waiting on my review before it goes overseas; who was it from?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "gmail:64fa80f86a9f9469"
+   ],
+   "evidence": [
+    "I recently made a change to VolSmile.xls  to pick up the NT username"
+   ],
+   "answer": "Margie Nguyen",
+   "wordings": {
+    "question": "Who changed the vol smile spreadsheet to check NT usernames instead of a separate login?",
+    "imperative": "Find who made the NT username change to the vol smile workbook.",
+    "terse": "who changed vol smile usernam",
+    "indirect": "My vol skew sheet stopped asking for a password; who changed it and who should I ask about it?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:3c6504a947284543"
+   ],
+   "evidence": [
+    "Here are the latest MGAG DailyVolumes, for Nov-01 thru Oct-04."
+   ],
+   "answer": "Jonathan Horne",
+   "wordings": {
+    "question": "Who sent me the MGAG daily volumes for November 2001 through October 2004?",
+    "imperative": "Tell me who sent the MGAG Nymex volume file.",
+    "terse": "who sent mgag volums",
+    "indirect": "I'm pricing that three-year strip for MGAG; who gave me the volume schedule?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:82c9a2aa8f76b871"
+   ],
+   "evidence": [
+    "I'll stop by to see if you're available after 1:30."
+   ],
+   "answer": "Franky Sulistio",
+   "wordings": {
+    "question": "Who said he'd stop by after 1:30 to talk about another chart?",
+    "imperative": "Find who agreed to come see me after 1:30 about the ticker chart.",
+    "terse": "who stopping by aftr 1:30 chart",
+    "indirect": "With the plasma screens locked down I wanted another chart built; who was going to come by to discuss it?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:193976dfca81ea1b"
+   ],
+   "evidence": [
+    "Kay has been laid off as of this week."
+   ],
+   "answer": "Ricardo (siva66)",
+   "wordings": {
+    "question": "Who did I tell that Kay had been laid off and that I was still working until the trading arm was sold?",
+    "imperative": "Find who I updated about Kay's layoff and my job situation.",
+    "terse": "who did i tell kay laid of",
+    "indirect": "Someone from the golf group offered to help when things went south at work; who was that?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "gmail:60b35aeb8ae948b2"
+   ],
+   "evidence": [
+    "Date: Thursday, February 7th , 2002"
+   ],
+   "answer": "Thursday, February 7, 2002 (2pm session for L-Z)",
+   "wordings": {
+    "question": "When is the UBSW orientation for people who missed the Houstonian sessions?",
+    "imperative": "Tell me the date and my session time for the UBS Warburg orientation.",
+    "terse": "ubsw orientaton date",
+    "indirect": "I didn't make it to the hotel sessions for the new owners; when do I need to show up instead?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "gmail:122cd05f8711d414"
+   ],
+   "evidence": [
+    "80 minute desert hot stone massages at 8am Sat morning"
+   ],
+   "answer": "8am Saturday",
+   "wordings": {
+    "question": "What time are the hot stone massages Kay booked for us?",
+    "imperative": "Find when our massage appointments are on the trip.",
+    "terse": "masage time saturday",
+    "indirect": "I don't want to stay out too late gambling the night before our spa booking; how early is it?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:1b8322c347398678"
+   ],
+   "evidence": [
+    "4 pm is the time to arrive"
+   ],
+   "answer": "4 pm",
+   "wordings": {
+    "question": "What time did I tell everyone to arrive for my Super Bowl party?",
+    "imperative": "Tell me the arrival time I set in the Super Bowl invite.",
+    "terse": "super bowl get together arival time",
+    "indirect": "Joe's worried about running late to my place on game day; what time did I say to get there?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "gmail:1002eeffa49751b7"
+   ],
+   "evidence": [
+    "Texas Independent Energy is looking for fixed price gas"
+   ],
+   "answer": "October 22, 2001",
+   "wordings": {
+    "question": "When did JD Buss ask me for a 3-year NYMEX offer for Texas Independent Energy?",
+    "imperative": "Find the date JD Buss requested my fixed-price offer for the Texas power plants.",
+    "terse": "when jd buss 3 yr ofer",
+    "indirect": "I'm following up on that fixed-price deal for the two Texas power plants; when did the request come in?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:b97542ac1accd67a"
+   ],
+   "evidence": [
+    "I have enjoyed working with all of you talented people."
+   ],
+   "answer": "November 30, 2001",
+   "wordings": {
+    "question": "When did Hal McKinney send everyone his personal phone numbers and email?",
+    "imperative": "Tell me when Hal McKinney sent his goodbye with his phone and email.",
+    "terse": "when hal mckiney sent home numbers",
+    "indirect": "I want to reach a former desk-mate who shared his home details as things fell apart; when did he send them?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "gmail:ff2e465e43809bb2",
+    "gmail:dafbf21b37fff5f0"
+   ],
+   "evidence": [
+    "As promised in my voicemail, here is the scenario I need you to review.",
+    "We having been working on a storage problem that Philip as given us the"
+   ],
+   "answer": "Laura de la Torre's aluminum smelter scenario; Ann Chen's storage questions",
+   "wordings": {
+    "question": "Which emails from the Accenture team asked me to review training scenarios?",
+    "imperative": "List the Accenture requests for my help on their scenarios.",
+    "terse": "accenture scenaro review emails",
+    "indirect": "The consultants building the trading simulation keep asking for my input; what have they sent me?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "gmail:1b8322c347398678",
+    "gmail:51ac2c668a399b42"
+   ],
+   "evidence": [
+    "I am predicting 1 dollar per square",
+    "Melissa and I will be there"
+   ],
+   "answer": "Joe Ramirez's reply about squares and pico; Mark's reply asking what to bring",
+   "wordings": {
+    "question": "Which emails are about my Super Bowl party?",
+    "imperative": "List the messages in the Super Bowl party thread.",
+    "terse": "super bowl pary emails",
+    "indirect": "I'm getting ready to host the big game at the new house; show me everything the guys have said about it."
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "gmail:1002eeffa49751b7",
+    "gmail:41f5b1c446b3c3c7",
+    "gmail:4e64e5b04ce2cdec"
+   ],
+   "evidence": [
+    "Please send me back your offer.",
+    "is it the same for Dec 01-Feb 02?  Volume is 2,500/d.",
+    "Can you please provide your bid for the indicated monthly volume"
+   ],
+   "answer": "JD Buss (3-yr offer), Kelli Little (Nymex offer spread), Eric Boyt (indicative bid)",
+   "wordings": {
+    "question": "Which colleagues asked me for a NYMEX price quote?",
+    "imperative": "List the requests I got for a Nymex bid or offer.",
+    "terse": "nymex quote requsts to me",
+    "indirect": "Origination folks keep pinging me for prices on customer deals; which requests came in?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "gmail:122cd05f8711d414",
+    "gmail:b64cca1367474aff",
+    "gmail:adafe925e89b26fc"
+   ],
+   "evidence": [
+    "if you are making appointments can you get me a massage on sat morning",
+    "i will let you know when i hear anything on my grandma",
+    "My brother came back in due to bad weather and we are thinking of meeting"
+   ],
+   "answer": "Massage booking thread; grandma note; lawn/flowers/dinner thread",
+   "wordings": {
+    "question": "Which email threads do I have with Kay?",
+    "imperative": "List my email exchanges with Kay.",
+    "terse": "emials with kay",
+    "indirect": "I want to look back over the notes my wife and I traded at work; pull them up."
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "gmail:bcb8c9099f4a0b92",
+    "gmail:6368f7d531dc2073",
+    "gmail:60b35aeb8ae948b2"
+   ],
+   "evidence": [
+    "Your PRODUCTION User ID and Password has been set up on UBSWenergy.",
+    "Visit our website at http://www.ubswarburg.com",
+    "Orientation will be split into two sessions and divided by alpha-order."
+   ],
+   "answer": "UBSWenergy production access; UBSW account opening form; UBSW orientation",
+   "wordings": {
+    "question": "Which emails relate to the move over to UBS Warburg?",
+    "imperative": "List the messages about the UBSW transition.",
+    "terse": "ubs warbrg transition emails",
+    "indirect": "With the trading business being sold off, I need everything about getting set up with the new owner."
+   }
+  }
+ ]
+}

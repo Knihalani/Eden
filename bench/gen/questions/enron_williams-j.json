@@ -1,0 +1,359 @@
+{
+ "corpus": "enron:williams-j",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:d5be0e97a4b4619a"
+   ],
+   "evidence": [
+    "with an order number of 694722398"
+   ],
+   "answer": "694722398",
+   "wordings": {
+    "question": "What's the order number on my Dell ClickAtHome computer order?",
+    "imperative": "Find the Dell order number from the ClickAtHome verification email.",
+    "terse": "dell ordr number clickathome",
+    "indirect": "I need to call about the home PC I ordered through the company program; what number do I quote them?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:e681f76d5465cb70"
+   ],
+   "evidence": [
+    "suggested a threshold of $10mm."
+   ],
+   "answer": "$10mm",
+   "wordings": {
+    "question": "What third-party debt threshold did Clark County PUD propose instead of our $1mm?",
+    "imperative": "Tell me the debt threshold the Clark County PUD side asked for in place of $1mm.",
+    "terse": "clark county pud debt threshhold they wanted",
+    "indirect": "I'm reworking the credit terms for that Washington utility; what cross-default number did their consultant push for?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:631d093f20eb8ccd"
+   ],
+   "evidence": [
+    "The May 30th cut to Peoples ANR contract 104684 is now 4,856 MMBtu."
+   ],
+   "answer": "4,856 MMBtu",
+   "wordings": {
+    "question": "After ANR revised its allocation, how big was the final May 30th cut on Peoples' contract 104684?",
+    "imperative": "Pull up the revised cut volume on the Peoples ANR contract for May 30th.",
+    "terse": "revised anr cut peoples may 30 volumne",
+    "indirect": "Accounting is asking how much gas Peoples actually lost on that bad gas day at the end of May; what was the corrected figure?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:a442e9a946db75ef"
+   ],
+   "evidence": [
+    "6815 Chestnut Ave (formerly Asskicker Ave)"
+   ],
+   "answer": "6815 Chestnut Ave, Falls Church, VA 22042",
+   "wordings": {
+    "question": "What's Andy Doran's mailing address?",
+    "imperative": "Find Andy Doran's street address in Falls Church.",
+    "terse": "andy doran adress",
+    "indirect": "I still owe my buddy a Christmas present in the mail; where do I send it?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:0bfa334d4643158b"
+   ],
+   "evidence": [
+    "I'm going up to Wisconsin to visit Mimi in two weeks."
+   ],
+   "answer": "Wisconsin, to visit Mimi",
+   "wordings": {
+    "question": "Where did Dad say he's going in a couple of weeks after Thanksgiving?",
+    "imperative": "Tell me where Dad said he'd be travelling in two weeks.",
+    "terse": "dad trip in two weeks whre",
+    "indirect": "I want to call my father in early December but he mentioned being away; where was he headed?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "gmail:067aa94e5e86e043"
+   ],
+   "evidence": [
+    "so now we are able to nominate directly from Enovate"
+   ],
+   "answer": "Cora Pendergrass",
+   "wordings": {
+    "question": "Who wrote to the group explaining that we can now nominate gas directly from Enovate starting April 1?",
+    "imperative": "Find who sent the note about the Enovate nomination mix-up with Peoples and Peoples Energy Services.",
+    "terse": "who sent enovate nominaton note",
+    "indirect": "Peoples keeps asking which Enron entity they should be nominating from; who already laid that out for everyone?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "gmail:d2ac3001daef916f"
+   ],
+   "evidence": [
+    "and Welcome Letter to Tenaska until AFTER Credit approval has been granted."
+   ],
+   "answer": "Dale Neuner",
+   "wordings": {
+    "question": "Who said the Tenaska User ID and Welcome Letter would not go out until Credit approval was granted?",
+    "imperative": "Tell me who held back the Tenaska user ID pending credit approval.",
+    "terse": "who held tenaska user id credit aproval",
+    "indirect": "Tenaska is waiting on their login to the trading site; who said it was ready to ship as soon as we sign off?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:6b22d700b7e1fdd9"
+   ],
+   "evidence": [
+    "Here is a Master draft for PSC of NM."
+   ],
+   "answer": "Debra Perlingiere",
+   "wordings": {
+    "question": "Who in Legal drafted the Master agreement for the New Mexico public service company?",
+    "imperative": "Find who sent Dave Fuller the Master draft for the New Mexico utility.",
+    "terse": "who drafted new mexcio master draft",
+    "indirect": "I need to ask someone about the draft contract for the New Mexico utility; which lawyer prepared it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:49cbe7eacfd099e9"
+   ],
+   "evidence": [
+    "Put me down as the recruiter and specify the May 5 event"
+   ],
+   "answer": "Bub (billm@hammondshomes.com)",
+   "wordings": {
+    "question": "Who asked me to list him as the recruiter when I signed up for the Big Brothers Big Sisters bowl-a-thon?",
+    "imperative": "Tell me who sent the bowl-a-thon team registration link.",
+    "terse": "who recruted me bowl a thon",
+    "indirect": "I'm filling in the charity bowling sign-up form and it asks who referred me; who was it?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:e4a91eab25150734"
+   ],
+   "evidence": [
+    "Please find attached an updated Credit Risk Management/Underwriting"
+   ],
+   "answer": "Terri Greenlee",
+   "wordings": {
+    "question": "Who sent out the updated Credit Risk Management/Underwriting phone list?",
+    "imperative": "Find who circulated the updated credit group phone list.",
+    "terse": "who sent credit phone lsit",
+    "indirect": "My extension is wrong on the department directory; who do I tell to fix it?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "gmail:8b14e60d0ea946cb"
+   ],
+   "evidence": [
+    "Applied Finance - May 31-June 1, 2001"
+   ],
+   "answer": "May 31 - June 1, 2001",
+   "wordings": {
+    "question": "When is the Applied Finance course offered through InvestInMe?",
+    "imperative": "Tell me the dates of the Applied Finance training class.",
+    "terse": "applied finanse course dates",
+    "indirect": "I'm thinking of taking that internal class on how deals are structured financially; which days would I need to block off?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "gmail:ecd469981a5f3456"
+   ],
+   "evidence": [
+    "effective February 1, 2001, with the surviving entity being El Paso"
+   ],
+   "answer": "February 1, 2001",
+   "wordings": {
+    "question": "When did Coastal Merchant Energy's merger into El Paso Merchant Energy take effect?",
+    "imperative": "Find the effective date of the Coastal and El Paso merchant merger.",
+    "terse": "coastal el paso merger efective date",
+    "indirect": "We have two ISDAs with what's now one counterparty; from what date did they become a single entity?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:f3a9eae25732aaab"
+   ],
+   "evidence": [
+    "November 17, 2000, whereby Florida Power & Light Company assigned a"
+   ],
+   "answer": "November 17, 2000",
+   "wordings": {
+    "question": "As of what date was the FPL assignment of a transaction to FPL Energy Power Marketing effective?",
+    "imperative": "Tell me the effective date of the Florida Power & Light assignment agreement.",
+    "terse": "fpl asignment effective date",
+    "indirect": "I'm updating the counterparty on a deal that moved to FPL's marketing arm; from when does the transfer count?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "gmail:37a023b4c1ab9f99"
+   ],
+   "evidence": [
+    "Lunch tommorow? 12ish?"
+   ],
+   "answer": "The next day (April 25, 2001) around noon",
+   "wordings": {
+    "question": "When did Kim McKenna propose getting lunch with the group?",
+    "imperative": "Find when Kim McKenna suggested we all go to lunch.",
+    "terse": "kim mckena lunch when",
+    "indirect": "I'm trying to remember when that group lunch with Andy, Trina, Kenny and Martin was supposed to be; what time was floated?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:a2ef8c2f674ca251"
+   ],
+   "evidence": [
+    "Attached is the Schedule to the ISDA Master Agreement."
+   ],
+   "answer": "January 26, 2001",
+   "wordings": {
+    "question": "When did Tana Jones send Dave Fuller the Schedule, guaranty and legal opinion forms for Clark County PUD?",
+    "imperative": "Tell me the date Tana sent over the full ISDA package for Clark County PUD.",
+    "terse": "when tana sent clark cnty isda schedule",
+    "indirect": "Dave says he never got the complete contract package for the Washington utility; when was it actually sent?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "gmail:e681f76d5465cb70",
+    "gmail:b9bbcd6b93ee0242",
+    "gmail:a2ef8c2f674ca251"
+   ],
+   "evidence": [
+    "To reconfirm my conversation yesterday with Reid Grossman, a consultant hired",
+    "A bit of a gray area.  There are SOME credit terms in the ISDA draft, but no",
+    "Also attached to this Schedule is the form of Enron Corp. Guaranty and"
+   ],
+   "answer": "Tana's Feb 15 recap, the ISDA worksheet thread with Tracy Ngo, Tana's Jan 26 ISDA schedule",
+   "wordings": {
+    "question": "Which emails deal with the Clark County PUD trading documents?",
+    "imperative": "List all the emails about Clark County PUD's ISDA and credit terms.",
+    "terse": "clark county pud isda emials",
+    "indirect": "I'm picking up the negotiation with the Washington public utility district; pull together everything on it."
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "gmail:391f6872e95be477",
+    "gmail:b9bbcd6b93ee0242"
+   ],
+   "evidence": [
+    "Attached please find the REVISED credit terms for a draft EEI Master Power",
+    "I like Cab-Merlot blends por favor at the swanky SouthPark bar"
+   ],
+   "answer": "Revised EEI terms for SMUD; the Clark County ISDA worksheet forward",
+   "wordings": {
+    "question": "Which emails did Tracy Ngo send that are in my mail?",
+    "imperative": "List the messages from Tracy Ngo.",
+    "terse": "tracy ngo emials",
+    "indirect": "I'm catching up with our Portland credit person; show me what she's sent."
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "gmail:f3a9eae25732aaab",
+    "gmail:ecd469981a5f3456"
+   ],
+   "evidence": [
+    "We have received an executed Assignment and Assumption Agreement effective",
+    "Coastal Merchant Energy, L.P. merged with and into El Paso Merchant Energy,"
+   ],
+   "answer": "FPL assignment notice; Coastal/El Paso merger notice",
+   "wordings": {
+    "question": "Which counterparty change notices did Stephanie Panus send?",
+    "imperative": "List Stephanie Panus's notices about counterparty assignments and mergers.",
+    "terse": "stephanie panus counterpaty notices",
+    "indirect": "I'm cleaning up our master agreements list after entities changed; what notices came in from the legal assistant about that?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "gmail:706658a08fbed13c",
+    "gmail:631d093f20eb8ccd"
+   ],
+   "evidence": [
+    "Attached are the May 2001 pipeline capacity numbers for each",
+    "ANR revised its morning allocation.  It now confirms 35,144 for Peoples Gas"
+   ],
+   "answer": "May 2001 capacity numbers; ANR contract 104684 cut update",
+   "wordings": {
+    "question": "Which emails did Jerry Slechta at Peoples send me?",
+    "imperative": "List the messages from Jerry Slechta at Peoples Energy.",
+    "terse": "jerry slecta peoples emails",
+    "indirect": "I've got a call with the Chicago utility's gas supply guy; what has he sent me so far?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "gmail:37a023b4c1ab9f99",
+    "gmail:6b22d700b7e1fdd9",
+    "gmail:88f452d17224aebd"
+   ],
+   "evidence": [
+    "Lunch tommorow? 12ish?",
+    "Forwarded by Jason Williams/HOU/ECT on 04/03/2001 02:17 PM",
+    "Are the following deals still pending credit?"
+   ],
+   "answer": "Kim McKenna's lunch note, the PSC of New Mexico draft, Janie Aguayo's pending credit list",
+   "wordings": {
+    "question": "Which emails did I forward to myself?",
+    "imperative": "List the messages I forwarded to my own address.",
+    "terse": "emails i fwded to mysef",
+    "indirect": "I sometimes bounce things to my own inbox as reminders; which ones did I do that with?"
+   }
+  }
+ ]
+}

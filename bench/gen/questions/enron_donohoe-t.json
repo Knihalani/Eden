@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:donohoe-t",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:94e795a68f5a7b4d"
+   ],
+   "evidence": [
+    "we received 16,595 mmbtu too much"
+   ],
+   "answer": "16,595 MMBtu too much from LNG in March",
+   "wordings": {
+    "question": "How much gas did Trunkline say we over-received from LNG in March?",
+    "imperative": "Tell me the size of the March LNG imbalance Trunkline reported to Dan.",
+    "terse": "trunkline lng march overscheduld amount",
+    "indirect": "The pipeline wants us to take less off the next ship to make up for an imbalance; how big was it?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:9f4b732dee9c1fff"
+   ],
+   "evidence": [
+    "as much as 2.0 Bcf available for SBS"
+   ],
+   "answer": "Up to 2.0 Bcf",
+   "wordings": {
+    "question": "How much capacity did Reliant Energy Gas Transmission estimate was available for SBS cycling deals starting April 2002?",
+    "imperative": "Find how much SBS/PALS cycling capacity REGT said it could offer.",
+    "terse": "regt sbs cycling capcity bcf",
+    "indirect": "I'm thinking about a year-round storage cycling deal on Reliant's system next spring; how much room did they say they had?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:5cd9dfd7f9bdee03"
+   ],
+   "evidence": [
+    "$2,600 (based on 82 participants)"
+   ],
+   "answer": "About $2,600 per person",
+   "wordings": {
+    "question": "What was the approximate per-person cost of the 2001 customer ski program at Beaver Creek?",
+    "imperative": "Tell me the estimated cost per participant for the 2001 ENA customer ski trips.",
+    "terse": "customer ski progam cost per person",
+    "indirect": "I want to bring a couple of customers on the Colorado trip this winter and need to budget; what does it run per head?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:a44b99abbdd32104"
+   ],
+   "evidence": [
+    "retained to work on for exelon power team."
+   ],
+   "answer": "Exelon's power team",
+   "wordings": {
+    "question": "Which company were the confidential job descriptions from the recruiter Todd Goehring for?",
+    "imperative": "Find which firm's openings the MRI Energy recruiter sent me.",
+    "terse": "recruiter job descriptons which company",
+    "indirect": "A headhunter sent me some trading roles last fall and I said I'd never traded power; who was the employer?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:61501e889f9aa16e"
+   ],
+   "evidence": [
+    "1pm - 8pm GMT, which is our peak usage period"
+   ],
+   "answer": "Avoid 7 am - 2 pm CST (1-8 pm GMT), peak usage",
+   "wordings": {
+    "question": "During what hours were we asked not to run reports on the EnronOnline databases?",
+    "imperative": "Tell me the time window to avoid running EnronOnline reports.",
+    "terse": "eol reports hours to avoid peek",
+    "indirect": "I need to pull some data from the online trading system without slowing the traders down; when should I stay off it?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:c9b5202b14364717"
+   ],
+   "evidence": [
+    "set to \"1\" are included in TDS position load"
+   ],
+   "answer": "The TDS Flag must be set to 1 in Port Calc",
+   "wordings": {
+    "question": "What setting does a calc need for its postID to be included in the TDS position load?",
+    "imperative": "Tell me what Kenny Ha said must be set for desks to show up in the TDS position load.",
+    "terse": "tds flag setting positon load",
+    "indirect": "My desk's positions aren't showing up in the risk load; what do I have to change in the calc screen?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:3e81b724091369eb"
+   ],
+   "evidence": [
+    "Cost:  $700.00"
+   ],
+   "answer": "$700",
+   "wordings": {
+    "question": "How much did the Applied Finance course at the end of May 2001 cost?",
+    "imperative": "Find the cost of the InvestInMe Applied Finance program.",
+    "terse": "applied finanse course cost",
+    "indirect": "I'd like to take the class on how financial principles shape deal structure; what will it charge my cost center?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:54a09f2a80b9e1f7"
+   ],
+   "evidence": [
+    "all your offers directly to Mr. Roberts"
+   ],
+   "answer": "Mr. (Joseph L.) Roberts at CMS",
+   "wordings": {
+    "question": "Who should I submit my offers to for the Dearborn Industrial Generation RFP?",
+    "imperative": "Tell me who receives offers for the DIG RFP from CMS.",
+    "terse": "dearborn rfp submit offers to who",
+    "indirect": "I'm ready to send our bid for that Michigan generation plant's gas supply; who's it supposed to go to?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:3ab8b6f3e4c84bdb"
+   ],
+   "evidence": [
+    "Great Lakes representative, Martin Wilde, is stopping by"
+   ],
+   "answer": "Martin Wilde of Great Lakes",
+   "wordings": {
+    "question": "Who from Great Lakes was Souad setting up a meeting with to discuss their operations?",
+    "imperative": "Find the name of the Great Lakes rep who was coming by the office.",
+    "terse": "great lakes rep name visting",
+    "indirect": "I have questions for the pipeline person who stopped by our desk in November; what was his name?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:d374c5c1de0a5b70"
+   ],
+   "evidence": [
+    "my boss, Mitch Robinson"
+   ],
+   "answer": "Mitch Robinson",
+   "wordings": {
+    "question": "Who did Jim Homco want me to email about his performance?",
+    "imperative": "Tell me who Jim Homco's boss was for his review feedback.",
+    "terse": "jim homco boss reveiw",
+    "indirect": "I promised to put in a good word for Jim during review season; who was I supposed to send it to?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:bff037006973312d"
+   ],
+   "evidence": [
+    "Martin, Jason, and Kevin were asking the status on the Sempra deal."
+   ],
+   "answer": "Martin, Jason and Kevin",
+   "wordings": {
+    "question": "Who was asking me about the status of the Sempra deal?",
+    "imperative": "Find which colleagues wanted an update on the Sempra deal.",
+    "terse": "who askd sempra deal status",
+    "indirect": "I asked Audrey to call some people who kept bugging me about where that deal stood; who were they?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:d10dd0aa7f1faf62"
+   ],
+   "evidence": [
+    "Irena will be here should you need anything."
+   ],
+   "answer": "Irena",
+   "wordings": {
+    "question": "Who was covering while Alex Villarreal was out of the office the last week of November?",
+    "imperative": "Tell me who to go to while Alex was out that week.",
+    "terse": "alex out of ofice who covering",
+    "indirect": "Our assistant is gone for the rest of the week and I need something handled; who's backing her up?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:75ee6ee70f2a9226"
+   ],
+   "evidence": [
+    "From: Sandra F. Brawner <f..brawner@enron.com>"
+   ],
+   "answer": "Sandra Brawner",
+   "wordings": {
+    "question": "Who wrote back to me saying my letter made her heart stop and that her life had changed forever too?",
+    "imperative": "Find who replied to my letter applauding my honesty.",
+    "terse": "who replied to my leter honesty",
+    "indirect": "After I sent that personal note about the company, one colleague wrote a really kind reply; who was it?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:9e88a2089ad8675d"
+   ],
+   "evidence": [
+    "Dr. Gary Ross (PIRA CEO)"
+   ],
+   "answer": "Dr. Gary Ross, CEO of PIRA",
+   "wordings": {
+    "question": "Who came in to discuss the global oil markets in December 2000?",
+    "imperative": "Tell me who presented on global oil markets in room 8C1.",
+    "terse": "who spoke global oil markts pira",
+    "indirect": "I remember an outside energy consultant gave a talk on world crude markets at our office; who was the speaker?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:9f4b732dee9c1fff"
+   ],
+   "evidence": [
+    "end of the business day on December 7, 2001"
+   ],
+   "answer": "End of business day, December 7, 2001",
+   "wordings": {
+    "question": "When were written requests for discounted SBS/PALS rates due to REGT?",
+    "imperative": "Tell me the deadline for sending Reliant our discount rate request on the cycling capacity.",
+    "terse": "regt discount rate requst deadline",
+    "indirect": "If we want a cheap storage cycling rate from Reliant for next April, how long do I have to get our request in?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:b6f25c02608cb971"
+   ],
+   "evidence": [
+    "From 4:00 - 8:00 p.m., Trizechan Properties has scheduled a shutdown"
+   ],
+   "answer": "Saturday 10/27/2001, 4:00-8:00 p.m. CT",
+   "wordings": {
+    "question": "When was the electrical shutdown at 3 Allen Center?",
+    "imperative": "Tell me the time of the 3 Allen Center power outage that October weekend.",
+    "terse": "3 allen center power outtage time",
+    "indirect": "I was going to go into the office on Saturday but heard the building would have no power or phones; what hours?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:aae5abcda70fb201"
+   ],
+   "evidence": [
+    "3:45 pm - 4:30 pm."
+   ],
+   "answer": "3:45-4:30 pm on April 23, 2001 at Antioch Park",
+   "wordings": {
+    "question": "What time was the topping-out celebration for Enron Center South?",
+    "imperative": "Find when the Enron Center South topping-out ceremony was held.",
+    "terse": "topping out ceremny time",
+    "indirect": "I signed the last beam for the new tower and want to go watch it go up; what time is the event in the park?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:f2819ff244c3fc57"
+   ],
+   "evidence": [
+    "will begin Saturday, November 11, 2000, all northbound lanes will be closed"
+   ],
+   "answer": "Saturday, November 11, 2000 at 7 PM",
+   "wordings": {
+    "question": "When were all the northbound lanes of I-45 near downtown closing for reconstruction?",
+    "imperative": "Tell me when the northbound I-45 closure between W. Dallas and Memorial started.",
+    "terse": "i-45 northbound closure dat",
+    "indirect": "I drive home north out of downtown and heard the freeway is shutting; when does that start?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:a781115afb9cb5be"
+   ],
+   "evidence": [
+    "April 19-20, 2001 - Boston, Massachusetts"
+   ],
+   "answer": "April 19-20, 2001 in Boston",
+   "wordings": {
+    "question": "When and where is the 2001 LDC Forum?",
+    "imperative": "Tell me the dates of the LDC Forum that offered free golf.",
+    "terse": "ldc forum dates bostn",
+    "indirect": "I might go to that Northeast utility conference next spring to talk supply adequacy; when is it?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:df41e7833b8963be"
+   ],
+   "evidence": [
+    "Nov. 29th - Houston, 8:30am-10:30am"
+   ],
+   "answer": "November 29, 8:30-10:30am in Houston",
+   "wordings": {
+    "question": "When was Forrester's free breakfast briefing on eCommerce integrators in Houston?",
+    "imperative": "Find the date and time of the Houston session of Forrester's executive briefing.",
+    "terse": "forrester breakfst houston date",
+    "indirect": "There was a free morning analyst briefing on e-commerce vendors in town; what day was the Houston one?"
+   }
+  }
+ ]
+}

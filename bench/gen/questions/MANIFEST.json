@@ -1,0 +1,72 @@
+{
+ "enron_blair-l.json": {
+  "sha256": "7286b71de28235cfb1aa638247942898a4e253e01e7ad2758361eadc1314c2cb",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_donohoe-t.json": {
+  "sha256": "eb041f6ad76f2097a7de2aba50138e090509afa7324c77ea566c01f44c039235",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_hodge-j.json": {
+  "sha256": "dbb134df2e348e7d5b4a587bbfe52ddd22aae1fa19e0179584c2b96bbff1340b",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_hyatt-k.json": {
+  "sha256": "928e23a2372c09a9cfd1f567fd65735c1153f85639e091859f52ab126eb29802",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_lewis-a.json": {
+  "sha256": "62996218083cbdd8fa64c4430acfb5c781ea6660c4926c36cc85ff8d7272ac7c",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_linder-e.json": {
+  "sha256": "c293586f31c0d65e4bad9ef871a925dd0a49a50fc0f46b01bd18dfbccdb15397",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_quigley-d.json": {
+  "sha256": "4440b20ace4631c51ba59982ba9a02dbe9ab814a61196a50bb9662c59f591bfd",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_steffes-j.json": {
+  "sha256": "2e7d8066e566e38248d953c750af179101a671581176cd8daa09a3b49df501a5",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_whalley-l.json": {
+  "sha256": "98dd0e1df7167971d4f33d0e9fb954716682892e751bbe715fa21446a04025fd",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_williams-j.json": {
+  "sha256": "300f7d9b7e1d662e70150b6182386cd580d46e57848661917f4ce2ffe759dc90",
+  "questions": 20,
+  "dropped": 0
+ },
+ "github_huggingface_datasets.json": {
+  "sha256": "e79f9514ebdd4a8cfb9f3282a5b9860f22d33b1c716d371108ea0606fdee4145",
+  "questions": 20,
+  "dropped": 0
+ },
+ "stackexchange_freelancing.stackexchange.com.json": {
+  "sha256": "618708fcdffbd5dd6b2a96dae3d9b611d2cbb7c7e3a4f874a2fd7275480dd9dc",
+  "questions": 20,
+  "dropped": 0
+ },
+ "stackexchange_opensource.stackexchange.com.json": {
+  "sha256": "a80c47f72268d22ee3627e3925d7bbd9caca8b82d502f592d172ea8756e4edbf",
+  "questions": 20,
+  "dropped": 0
+ },
+ "stackexchange_woodworking.stackexchange.com.json": {
+  "sha256": "99a37922ee10d7ae7d57be718367df17fa54407cefbce353df176ace854bea27",
+  "questions": 20,
+  "dropped": 0
+ }
+}

@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:lewis-a",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:f64bc8141a14d7df"
+   ],
+   "evidence": [
+    "announced Zambezi (S8710), an STS-1 cross-connect grooming fabric"
+   ],
+   "answer": "Zambezi (S8710), an STS-1 cross-connect grooming fabric for line cards",
+   "wordings": {
+    "question": "What product did AMCC announce in the June 4, 2001 news alert I got?",
+    "imperative": "Tell me what new chip Applied Micro Circuits announced in my stock alert.",
+    "terse": "amcc new prodcut june alert",
+    "indirect": "I hold some of that San Diego optical chip maker and saw a product launch come through my alerts; what was it?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:3507d6bceeec859b"
+   ],
+   "evidence": [
+    "hedging will not necessarily reduce prices but will stabilize them"
+   ],
+   "answer": "Hedging won't necessarily reduce prices but will stabilize them",
+   "wordings": {
+    "question": "What did Tom Kennedy keep saying about hedging at the ICC gas NOI meeting in Chicago?",
+    "imperative": "Find the point ICC staff's Tom Kennedy made repeatedly about hedging and prices.",
+    "terse": "icc meeting kennedy hedging prices",
+    "indirect": "I'm pitching fixed-price hedges to an Illinois utility and want to know how the commission staff views the price effect; what did they say?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:ba911fe1178cad0d"
+   ],
+   "evidence": [
+    "a decrease of between 32% and 35% from the first quarter"
+   ],
+   "answer": "Q2 revenue down 32% to 35% from Q1",
+   "wordings": {
+    "question": "By how much did Broadcom say its second quarter 2001 revenue would fall?",
+    "imperative": "Tell me Broadcom's revised Q2 2001 revenue outlook.",
+    "terse": "broadcom q2 revenu outlook drop",
+    "indirect": "One of the chip stocks I follow cut guidance last June; how big a revenue decline were they expecting?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:b06f65b0459d80da"
+   ],
+   "evidence": [
+    "Natural Gas - July - Short from 386, Stopped out at  407"
+   ],
+   "answer": "Short July gas from 386, stopped out at 407 for -$2,100",
+   "wordings": {
+    "question": "How did the position trader's July natural gas trade turn out in the June 4 systems trading update?",
+    "imperative": "Find the result of the July natural gas short in the trading systems update.",
+    "terse": "systems trading update nat gas july stoped out",
+    "indirect": "I was following that trading advisory service to see how their energy calls did; what happened with their gas trade in early June?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:bf8bad61433db22d"
+   ],
+   "evidence": [
+    "it will cut 6,300 jobs"
+   ],
+   "answer": "6,300 jobs",
+   "wordings": {
+    "question": "How many jobs did Whirlpool say it would cut, according to my MacroWorld portfolio review?",
+    "imperative": "Tell me the Whirlpool job cut number from my December 13 portfolio review.",
+    "terse": "whirlpool job cuts macroworld",
+    "indirect": "The appliance maker issued a profit warning around the time of the election decision; how many layoffs did they announce?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:6f1b3784a0092bc2"
+   ],
+   "evidence": [
+    "19 new customers have selected TI as their vendor"
+   ],
+   "answer": "19 IP phone manufacturers",
+   "wordings": {
+    "question": "How many IP phone manufacturers selected TI's DSP-based technology, per my TXN news alert?",
+    "imperative": "Find how many new IP phone customers Texas Instruments announced.",
+    "terse": "ti ip phone manufactuers how many",
+    "indirect": "I'm deciding whether to keep my Texas Instruments shares; how many phone makers signed on to their VoIP chips?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:97f3ad1d26ae2c5d"
+   ],
+   "evidence": [
+    "with either a corresponding \"1\" or a \"2\" in the subject field"
+   ],
+   "answer": "Reply with 1 (Terminal Server) or 2 (native desktop) in the subject",
+   "wordings": {
+    "question": "How did Dan Diamond want traders to tell him the way they access Stack Manager?",
+    "imperative": "Tell me what I'm supposed to reply to confirm how I open Stack Manager.",
+    "terse": "stack manger access reply 1 or 2",
+    "indirect": "Before the new trading platform goes live they need to know my setup for the pricing tool; how do I answer them?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:d2d3075c8ebaef72"
+   ],
+   "evidence": [
+    "please contact Julie Pechersky at 713 853-9225"
+   ],
+   "answer": "Julie Pechersky (713 853-9225)",
+   "wordings": {
+    "question": "Who should I contact if I lost access to data on Reuters Kobra after the permissioning changes?",
+    "imperative": "Tell me who restores missing Reuters Kobra data access.",
+    "terse": "kobra acess lost who to call",
+    "indirect": "Some of my market data screens went blank after Market Data changed permissions; who fixes that?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:75a06a93b9a352fe"
+   ],
+   "evidence": [
+    "From: Stephanie Sever <stephanie.sever@enron.com>"
+   ],
+   "answer": "Stephanie Sever",
+   "wordings": {
+    "question": "Who set up my production user ID and password for UBSWenergy?",
+    "imperative": "Find who sent me my UBSWenergy production access details.",
+    "terse": "who set up my ubsw produciton id",
+    "indirect": "I'm locked out of the new trading environment and need the person who gave me my logins; who was that?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:3507d6bceeec859b"
+   ],
+   "evidence": [
+    "Zuraski who opposed recovery of same in the PGLC fixed price docket"
+   ],
+   "answer": "Zuraski",
+   "wordings": {
+    "question": "Which ICC staff member opposed recovery of hedging costs in the PGLC fixed price docket?",
+    "imperative": "Tell me who at the ICC opposed recovery in the Peoples Gas fixed price case.",
+    "terse": "who opposed pglc fixed price recovry",
+    "indirect": "There was one Illinois staffer who fought cost recovery for the utility's fixed-price purchases; who was it?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:7d63c3d0312c82a7"
+   ],
+   "evidence": [
+    "please call Lisa Kinsey @ x37628"
+   ],
+   "answer": "Lisa Kinsey (x37628)",
+   "wordings": {
+    "question": "Who should I call with questions about the logistics overview meeting?",
+    "imperative": "Find the contact for questions on the logistics overview session.",
+    "terse": "logistcs overview questions contact",
+    "indirect": "The room for that scheduling and logistics session moved and I'm confused; who can I ask?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:97f3ad1d26ae2c5d"
+   ],
+   "evidence": [
+    "contact myself x39673, Teresa Mandola x39807 or Jennifer McQuade x53614"
+   ],
+   "answer": "Dan Diamond, Teresa Mandola or Jennifer McQuade",
+   "wordings": {
+    "question": "Who can come by my desk if I'm not sure which way I access Stack Manager?",
+    "imperative": "Tell me the people to contact for help figuring out my Stack Manager setup.",
+    "terse": "stack manager help contacts mcquade",
+    "indirect": "I can't tell whether I'm on terminal server or the regular desktop for the pricing tool; who will help me?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:4bf704ed9573805f"
+   ],
+   "evidence": [
+    "Robert Billbrough <rbillbrough@yahoo.com> on 11/13/2000"
+   ],
+   "answer": "Robert Billbrough",
+   "wordings": {
+    "question": "Who sent me the joke email about the next president that I forwarded in November 2000?",
+    "imperative": "Find who originally sent me the 'next prez' forward.",
+    "terse": "who sent next prez emal",
+    "indirect": "A friend sent around something funny during the election recount and I passed it on; who did I get it from?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:b06f65b0459d80da"
+   ],
+   "evidence": [
+    "contact Todd Brown at  877-278-0037"
+   ],
+   "answer": "Todd Brown (877-278-0037)",
+   "wordings": {
+    "question": "Who is the contact for more information on the PowerDaytrade system?",
+    "imperative": "Tell me who to call about the PowerDaytrade S&P daytrading system.",
+    "terse": "powerdaytrade contact persn",
+    "indirect": "I'm curious about that new e-mini system run by the trading championship leader; who do I talk to?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:9364d8582c3c5a05"
+   ],
+   "evidence": [
+    "When: Monday, February 04, 2002 1:00 PM-2:00 PM"
+   ],
+   "answer": "Monday, Feb 4, 2002, 1-2 PM in ECS 06112",
+   "wordings": {
+    "question": "When was the Central Region customer priority ranking meeting rescheduled to?",
+    "imperative": "Tell me the new time for Hunter's Central Region customer ranking meeting.",
+    "terse": "central region customer rankng meeting time",
+    "indirect": "Hunter wanted us to rank our Midwest customers and the time changed; when is it now?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:7d63c3d0312c82a7"
+   ],
+   "evidence": [
+    "When: Wednesday, February 06, 2002 10:00 AM-11:00 AM"
+   ],
+   "answer": "Wednesday, Feb 6, 2002, 10-11 AM in ECS 5990",
+   "wordings": {
+    "question": "When is the logistics overview meeting Irena Hogan sent out?",
+    "imperative": "Find the date and time of the logistics overview session.",
+    "terse": "logistics overveiw meeting when",
+    "indirect": "I need to block my calendar for the scheduling walkthrough before the new company launches; when is it?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:9125ba570fd66905"
+   ],
+   "evidence": [
+    "IT will begin migrations to UBSW Energy this evening."
+   ],
+   "answer": "Evening of February 4, 2002",
+   "wordings": {
+    "question": "When did IT start migrating our machines to UBSW Energy?",
+    "imperative": "Tell me when the UBSW Energy machine migration began.",
+    "terse": "ubsw migraton start date",
+    "indirect": "I need to know which night I had to log off so they could move my PC to the new company's network."
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:75a06a93b9a352fe"
+   ],
+   "evidence": [
+    "PLEASE DO NOT TRANSACT BEFORE SIMULATION TOMORROW!"
+   ],
+   "answer": "The simulation was the next day, February 7, 2002",
+   "wordings": {
+    "question": "When was the UBSWenergy trading simulation, before which I wasn't supposed to transact?",
+    "imperative": "Tell me when the UBSWenergy simulation was happening.",
+    "terse": "ubswenergy simulaton date",
+    "indirect": "I got new logins for the trading site and was warned not to trade until a test run; when was that test?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:ba911fe1178cad0d"
+   ],
+   "evidence": [
+    "Conference Call Scheduled Thursday, June 7, 8:45 a.m. Eastern Time"
+   ],
+   "answer": "Thursday, June 7 (2001), 8:45 a.m. ET",
+   "wordings": {
+    "question": "When was Broadcom's conference call on its updated second quarter outlook?",
+    "imperative": "Find the time of Broadcom's guidance conference call.",
+    "terse": "broadcom conferance call time",
+    "indirect": "I want to listen in when management explains the lowered guidance on that chip stock; when's the call?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:3b05fb129a30ceb9"
+   ],
+   "evidence": [
+    "Expected To Trade Between February 5th and 8th"
+   ],
+   "answer": "Between February 5 and 8, 2002",
+   "wordings": {
+    "question": "When was the OTC Journal's next profiled company expected to start trading?",
+    "imperative": "Tell me when the OTC Journal said its next profile company would begin trading.",
+    "terse": "otc journal next profle trade dates",
+    "indirect": "That small-cap newsletter hinted at a medical device company going public through a reverse takeover; when would it list?"
+   }
+  }
+ ]
+}

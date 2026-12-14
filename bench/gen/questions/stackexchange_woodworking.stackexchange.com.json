@@ -1,0 +1,357 @@
+{
+ "corpus": "stackexchange:woodworking.stackexchange.com",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "forum:7638"
+   ],
+   "evidence": [
+    "range in price from $70 - $150 /bd ft."
+   ],
+   "answer": "$70 to $150 per board foot",
+   "wordings": {
+    "question": "What price range per board foot was quoted for ebony-type woods?",
+    "imperative": "Tell me the per-board-foot price range someone gave for ebony.",
+    "terse": "ebony prce per bd ft",
+    "indirect": "I'm about to buy some black exotic hardwood for an inlay and want to know if the quote is fair. What did people say it typically costs?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "forum:8509"
+   ],
+   "evidence": [
+    "use a \"T-bar\" applicator that has a thin foam"
+   ],
+   "answer": "A T-bar floor applicator with foam/fleece cover",
+   "wordings": {
+    "question": "What applicator was suggested for putting water-based polyurethane on a large surface like a tabletop?",
+    "imperative": "Find the applicator recommended for spreading water-based varnish over a big area.",
+    "terse": "applicator for water based varnsh big area",
+    "indirect": "I've got a big tabletop to coat with water-based poly and brushes leave marks. What tool did someone suggest borrowing from floor finishers?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "forum:14058"
+   ],
+   "evidence": [
+    "the borax treatment does interfere with the bond formation of PVAs"
+   ],
+   "answer": "Borate treatment interferes with PVA glue bonds; switch glues",
+   "wordings": {
+    "question": "What did I say about gluing borate pressure-treated lumber with PVA glue?",
+    "imperative": "Pull up what I wrote about borate-treated wood and PVA glue bonding.",
+    "terse": "borate treated wood pva glu",
+    "indirect": "Someone's building a bench base from the treated framing lumber their local code requires and wants to glue it up. What was my take on the glue?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "forum:14633"
+   ],
+   "evidence": [
+    "you'll find one bit (a Roman ogee bit)"
+   ],
+   "answer": "A Roman ogee bit",
+   "wordings": {
+    "question": "Which router bit did I say might match the drawer front profile on its own?",
+    "imperative": "Tell me which router bit I suggested for copying that old drawer face profile.",
+    "terse": "router bit for drawr face profile",
+    "indirect": "A guy needs to replicate a missing front on an old dresser and asked me how to match the edge. Which single bit did I think could do it?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "forum:11172"
+   ],
+   "evidence": [
+    "about half to one third of the noise and vibration"
+   ],
+   "answer": "About half to one third of the original noise and vibration",
+   "wordings": {
+    "question": "How much quieter did the lathe run after switching to a link-type V-belt?",
+    "imperative": "Find how much the noise and vibration dropped with the red link belt on the lathe.",
+    "terse": "link belt lathe nosie reduction",
+    "indirect": "I'm thinking of swapping the drive belt on my lathe's variable speed pulleys. How much smoother did it get for the person who tried a segmented one?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "forum:13906"
+   ],
+   "evidence": [
+    "build a jig to immobilize the pieces"
+   ],
+   "answer": "Walnut Close",
+   "wordings": {
+    "question": "Who suggested building a jig and using CA glue then epoxy to repair the fragile window trim?",
+    "imperative": "Tell me who recommended a jig plus superglue and epoxy for the broken window trim pieces.",
+    "terse": "who answred pella trim repair",
+    "indirect": "I've got some delicate old window moulding that snapped. Who was it that explained the immobilize-then-glue approach used in furniture restoration?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "forum:14631"
+   ],
+   "evidence": [
+    "a 1/2 depth rip cut to relieve some of the stress"
+   ],
+   "answer": "John Carter",
+   "wordings": {
+    "question": "Who suggested doing a half-depth rip cut to relieve stress when ripping cheap 2x10s?",
+    "imperative": "Find who recommended the half-depth rip to deal with binding 2x10 lumber.",
+    "terse": "who said half depth rip 2x10 lumbr",
+    "indirect": "My saw keeps pinching when I rip construction-grade boards. Who was it that said to cut partway first to let the tension out?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "forum:8127"
+   ],
+   "evidence": [
+    "the guard must be held back so that the blade can enter"
+   ],
+   "answer": "Stephen Meschke",
+   "wordings": {
+    "question": "Who explained how to hold the blade guard back for a plunge cut with a DeWalt circular saw?",
+    "imperative": "Tell me who answered the circular saw plunge-cut guard question.",
+    "terse": "who answerd dewalt plunge cut guard",
+    "indirect": "I need to cut a hole in the middle of a sheet with my circular saw. Who described how to get the guard out of the way with your thumb?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "forum:13928"
+   ],
+   "evidence": [
+    "build a house for a Christmas yard display"
+   ],
+   "answer": "Santa Paul",
+   "wordings": {
+    "question": "Who asked about joining a holiday yard house display without screws or nails so it can be taken apart every year?",
+    "imperative": "Find who posted about a take-apart Christmas yard house.",
+    "terse": "who asked xmas yard hosue",
+    "indirect": "Someone wanted a seasonal outdoor decoration they could assemble and break down each year, maybe with hinge pins. Who was that?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "forum:9850"
+   ],
+   "evidence": [
+    "attach sandpaper to your new custom sanding block"
+   ],
+   "answer": "SaSSafraS1232",
+   "wordings": {
+    "question": "Who suggested making a custom sanding block from epoxy putty for panel door corners?",
+    "imperative": "Tell me who came up with the epoxy-putty sanding block trick.",
+    "terse": "who said epoxy putty sandng block",
+    "indirect": "I'm refinishing panel doors and can't get into the moulding corners. Who had the idea of molding a sanding block to the profile?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "forum:9706"
+   ],
+   "evidence": [
+    "Posted by Ronald Vause on 2019-06-19T12:09:47.107"
+   ],
+   "answer": "19 June 2019",
+   "wordings": {
+    "question": "When was the question about tung oil that won't dry posted?",
+    "imperative": "Tell me the date of the post about tung oil still being tacky after 10 days.",
+    "terse": "when tung oil not dryign post",
+    "indirect": "Someone in my shop has a finish that's still sticky after a week. When did that similar thread about an oil finish staying tacky come up?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "forum:7402"
+   ],
+   "evidence": [
+    "Posted by Sharon on 2018-06-08T16:56:20.617"
+   ],
+   "answer": "8 June 2018",
+   "wordings": {
+    "question": "When did someone ask about a deck built from CCA pressure-treated wood?",
+    "imperative": "Find the date of the question about the arsenic-treated deck.",
+    "terse": "cca deck arsnic question date",
+    "indirect": "A friend just bought a house with an old green-tinged deck and is worried about toxicity. When was the thread where a new homeowner asked the same thing?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "forum:15231"
+   ],
+   "evidence": [
+    "Posted by byl on 2024-03-21T21:28:34.980"
+   ],
+   "answer": "21 March 2024",
+   "wordings": {
+    "question": "When was the question about getting two parallel faces using only a jointer posted?",
+    "imperative": "Tell me when someone asked about flattening both sides of a board with just a jointer.",
+    "terse": "when jointer only paralel sides",
+    "indirect": "I don't have a planer either and remember someone asking how to get the second face parallel without one. When was that?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "forum:10838"
+   ],
+   "evidence": [
+    "Posted by Robert Werner on 2020-07-19T08:45:13.053"
+   ],
+   "answer": "19 July 2020",
+   "wordings": {
+    "question": "When did someone ask whether chainsaw gloves protect against a jigsaw blade?",
+    "imperative": "Find the date of the jigsaw and chainsaw gloves question.",
+    "terse": "chainsaw glvoes jigsaw when",
+    "indirect": "I'm buying my first power saw and wondering about cut-resistant gloves. When was that question from the beginner asking the same thing?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "forum:6589"
+   ],
+   "evidence": [
+    "Posted by user30646 on 2017-11-01T10:10:59.317"
+   ],
+   "answer": "1 November 2017",
+   "wordings": {
+    "question": "When was the question about hiding gaps where a guitar neck joins the body posted?",
+    "imperative": "Tell me when someone asked about disguising gaps in a guitar neck joint.",
+    "terse": "guitar neck gaps when posetd",
+    "indirect": "I'm building an instrument and the neck pocket came out loose. When did someone else ask about covering up that kind of gap?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "forum:11613",
+    "forum:13271"
+   ],
+   "evidence": [
+    "My first thought was that your friend used conversion varnish",
+    "raise the grain with water, sand lightly, then proceed"
+   ],
+   "answer": "The table finish answer and the stained oak floor hardwax oil answer",
+   "wordings": {
+    "question": "Which of my answers were about finishing surfaces?",
+    "imperative": "List the answers I wrote about finishes.",
+    "terse": "my answers on finshing",
+    "indirect": "I'm compiling my advice on coatings and surface prep into a guide. Which of my posts should I pull from?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "forum:13652",
+    "forum:10713"
+   ],
+   "evidence": [
+    "rout out the full size of the blue letters and black outlines",
+    "I'd dunk it in some paint stripper"
+   ],
+   "answer": "Resin inlay answer and antique cabinet care answer",
+   "wordings": {
+    "question": "Which answers did FreeMan post?",
+    "imperative": "List all the answers FreeMan wrote.",
+    "terse": "freeman answrs",
+    "indirect": "I want to see everything that one regular who often jokes about his mother-in-law has contributed. What has he answered?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "forum:6971",
+    "forum:6975"
+   ],
+   "evidence": [
+    "instructed to help the operator of a table saw",
+    "the child must have been about 7 feet from the blade"
+   ],
+   "answer": "The original question and Caleb's answer",
+   "wordings": {
+    "question": "Which posts are part of the discussion about an eight-year-old helping rip plywood on a table saw?",
+    "imperative": "List the posts in the thread about the kid helping at the table saw.",
+    "terse": "kid helper table saw thraed",
+    "indirect": "My nephew wants to help in the shop and I'm wondering how close kids should get to the saw. Which posts covered that child-helper case?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "forum:6371",
+    "forum:13906",
+    "forum:9850"
+   ],
+   "evidence": [
+    "Put epoxy on it.",
+    "finish the repair with a good epoxy",
+    "get some epoxy putty and press it into the molding"
+   ],
+   "answer": "OSB chair, window trim repair, and sanding block answers",
+   "wordings": {
+    "question": "Which answers recommended using epoxy?",
+    "imperative": "List the answers that suggest epoxy for the job.",
+    "terse": "answers sugesting epoxy",
+    "indirect": "I just bought a big kit of two-part resin and want to see what kinds of problems people solved with it. Which answers used it?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "forum:8517",
+    "forum:14614"
+   ],
+   "evidence": [
+    "I want to build-in a half-lap grid",
+    "you don't necessarily need power tools to make your joints"
+   ],
+   "answer": "The router jig grid question and the hand-tool answer",
+   "wordings": {
+    "question": "Which posts deal with cutting half-lap joints?",
+    "imperative": "List the posts about making half-laps.",
+    "terse": "half lap jonts posts",
+    "indirect": "I'm making a gate with an interlocking grid and need to notch where the pieces cross. What did people post about that kind of joint?"
+   }
+  }
+ ]
+}

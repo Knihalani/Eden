@@ -1,0 +1,359 @@
+{
+ "corpus": "enron:hyatt-k",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:ab18d2bc9b77d784"
+   ],
+   "evidence": [
+    "interconnect facilities at an estimated cost of $3,600,000"
+   ],
+   "answer": "$3.6 million (13 miles of 10-inch pipe plus interconnect)",
+   "wordings": {
+    "question": "What was the estimated cost to tie BP's Eddy County gas into Transwestern at the 30 MMcf/d case?",
+    "imperative": "Tell me the cost estimate Mansoor gave for the 30 MMcf/d BP tie-in to TW in New Mexico.",
+    "terse": "bp eddy county tie in cost 30 mmcf/d estimat",
+    "indirect": "I'm pricing out hooking BP's New Mexico supply into our high-pressure line at the smaller volume. What number did engineering give us?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:f51388ca6f259a66"
+   ],
+   "evidence": [
+    "our fax number is really 646-3225"
+   ],
+   "answer": "646-3225",
+   "wordings": {
+    "question": "What is our group's correct fax number after facilities gave out the wrong one?",
+    "imperative": "Tell me the fax number that actually works for our group.",
+    "terse": "our real fax numbr",
+    "indirect": "A customer needs to send us signed documents and the number they have bounced. What's the right one for our office?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:f163fd57706d5ca1"
+   ],
+   "evidence": [
+    "We are at risk for $8Mil for the hedges done in 2002."
+   ],
+   "answer": "$8 million",
+   "wordings": {
+    "question": "How much did Jan Moore say we were at risk for on the hedges done for 2002?",
+    "imperative": "Find the dollar exposure Jan Moore gave me on the 2002 fuel hedges.",
+    "terse": "tw fuel hedge risk 2002 amout",
+    "indirect": "I'm briefing management on how exposed Transwestern's excess fuel sales are next year. What risk figure did accounting give me?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:f33b41bee906bc28"
+   ],
+   "evidence": [
+    "hotel:  Drury Plaza"
+   ],
+   "answer": "Drury Plaza, 4th & Market St, St. Louis",
+   "wordings": {
+    "question": "Which hotel was I booked at for my St. Louis trip in March 2002?",
+    "imperative": "Pull up the hotel from the itinerary I sent Troy for St. Louis.",
+    "terse": "st louis hotle march",
+    "indirect": "Troy wants to meet me where I'm staying on the Missouri trip. Where was I booked?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:266fed1557b3c272"
+   ],
+   "evidence": [
+    "I'll continue waiting to purchase any new vehicle at this point"
+   ],
+   "answer": "Sold the Maxima but holding off on buying a new vehicle until after the new year",
+   "wordings": {
+    "question": "What did I tell the Tejas Toyota salesman about buying a Tundra?",
+    "imperative": "Find my reply to the Toyota dealer about whether I'm buying a truck.",
+    "terse": "toyota tundra salesmn what did i say",
+    "indirect": "The car dealer is calling again. Remind me where I left things with him last fall?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "who",
+   "gold": [
+    "gmail:e441def00d095457"
+   ],
+   "evidence": [
+    "Harvey Harmon can be reached at 713-420-7252"
+   ],
+   "answer": "Harvey Harmon",
+   "wordings": {
+    "question": "Who did Stephen Harris at El Paso suggest as a possible speaker for the LNG conference?",
+    "imperative": "Tell me the name of the person El Paso's Stephen Harris pointed me to for an LNG speaker slot.",
+    "terse": "el paso lng speaker sugestion harris",
+    "indirect": "I'm still short a speaker on liquefied gas. Who was the contact El Paso passed along when Stephen couldn't do it himself?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "who",
+   "gold": [
+    "gmail:cf9144d6a3455272"
+   ],
+   "evidence": [
+    "I spoke with Jim Adams at Panda this a.m."
+   ],
+   "answer": "Jim Adams",
+   "wordings": {
+    "question": "Who was my contact at Panda for the revised term sheet?",
+    "imperative": "Find who at Panda I talked to about sending a revised term sheet.",
+    "terse": "panda term sheet contct name",
+    "indirect": "I need to follow up with the Panda people on the deal terms. Who was I dealing with over there?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:46e0acfc6e90b551"
+   ],
+   "evidence": [
+    "Paul Bieniawski contacted me yesterday asking for feedback"
+   ],
+   "answer": "Paul Bieniawski",
+   "wordings": {
+    "question": "Who was asking Eric for feedback on the Keystone storage and transportation offer from late July 2001?",
+    "imperative": "Tell me who's behind the July 31 Keystone storage and transport proposal.",
+    "terse": "keystone storage propsal who sent",
+    "indirect": "Someone was pushing us for comments on a storage deal last summer that Kent was valuing with Research. Who was it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:ba69e87c01435477"
+   ],
+   "evidence": [
+    "Jack Lollis"
+   ],
+   "answer": "Jack Lollis of Pipeline Equipment, Inc.",
+   "wordings": {
+    "question": "Who from Pipeline Equipment thanked Josh, Victor and me for meeting with him?",
+    "imperative": "Find the name of the Pipeline Equipment rep who visited us in November 2001.",
+    "terse": "pipeline equipmnt tulsa rep name",
+    "indirect": "A Tulsa equipment vendor came by to see us last November. What was the salesman's name again?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:6a7a9ea9defb181e"
+   ],
+   "evidence": [
+    "the attached letter from Laura Lantefield"
+   ],
+   "answer": "Laura Lantefield",
+   "wordings": {
+    "question": "Whose letter did Audrey ask Lindy and me to give a final look before it went out?",
+    "imperative": "Tell me who wrote the Keyex mailing Audrey wanted reviewed.",
+    "terse": "who wrote keyex mailing audry sent",
+    "indirect": "Audrey needed someone from Steve's group to bless an outgoing letter back in February 2001. Who had drafted it?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "when",
+   "gold": [
+    "gmail:443f37a0040d78ba"
+   ],
+   "evidence": [
+    "When: Thursday, February 21, 2002 11:30 AM-12:30 PM"
+   ],
+   "answer": "Thursday, Feb 21, 2002, 11:30 AM-12:30 PM",
+   "wordings": {
+    "question": "When was my lunch with Phil Allard from Pioneer?",
+    "imperative": "Tell me the date and time of the lunch with Phil Allard.",
+    "terse": "lunch phil allard pioner when",
+    "indirect": "Darrell's asking when we're eating with the Pioneer pipeline guy. What day did I set it for?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "when",
+   "gold": [
+    "gmail:d384c98db1941941"
+   ],
+   "evidence": [
+    "When: Tuesday, March 05, 2002 9:00 AM-10:00 AM"
+   ],
+   "answer": "Tuesday, March 5, 2002, 9-10 AM",
+   "wordings": {
+    "question": "When was my meeting with David Rosenberg?",
+    "imperative": "Pull up the time of my meeting with David Rosenberg.",
+    "terse": "rosenburg meeting time",
+    "indirect": "Eric wants to know when David is coming by my office. What slot did we book?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:711d2ae9b72b9f15"
+   ],
+   "evidence": [
+    "Our goal is to have all the speakers lined up by Friday 11/16."
+   ],
+   "answer": "Friday, November 16, 2001",
+   "wordings": {
+    "question": "By when did I want all the speakers for the Natural Gas Infrastructure track lined up?",
+    "imperative": "Tell me the deadline I set for finalizing speakers on the gas infrastructure track.",
+    "terse": "deadline speakers gas infrastucture track",
+    "indirect": "The conference organizer is asking whether the pipeline session lineup is on schedule. What target date did I give everyone?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "when",
+   "gold": [
+    "gmail:2c0726b85c44213c"
+   ],
+   "evidence": [
+    "10AM 5/16/01 Wednesday"
+   ],
+   "answer": "Wednesday, May 16, 2001 at 10 AM",
+   "wordings": {
+    "question": "When was the meeting at Grodan Elementary with Ms. Brenner?",
+    "imperative": "Find the date and time Geneva set up with Ms. Brenner at the elementary school.",
+    "terse": "grodan elementry meeting when",
+    "indirect": "I signed up to help with the school partnership. When were we supposed to meet the teacher in Bellaire?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:4b250d03b0613695"
+   ],
+   "evidence": [
+    "We'll do the regularly scheduled update next week 11/5"
+   ],
+   "answer": "Monday, November 5, 2001",
+   "wordings": {
+    "question": "What date did I move the postponed Sun Devil update to?",
+    "imperative": "Tell me the new date for the Sun Devil update I pushed back.",
+    "terse": "sun devil updat new date",
+    "indirect": "The engineering and ROW folks are asking when our next status session on the Arizona pipeline project is. What date did I push it to?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "list",
+   "gold": [
+    "gmail:e51137d9b80df059",
+    "gmail:4b250d03b0613695",
+    "gmail:363b0a44ea9f3499"
+   ],
+   "evidence": [
+    "Sonoran Pipeline -  KMI should have an offer to us",
+    "still working to secure market commitment",
+    "Fatal Flaw Analysis/Briefing Report for Project Sundevil"
+   ],
+   "answer": "Gadd's weekly asset development report, my postponed update notice, and Larry Campbell's fatal flaw analysis reply",
+   "wordings": {
+    "question": "Which emails discussed the Sun Devil pipeline project?",
+    "imperative": "List every email about the Sun Devil project.",
+    "terse": "all sun devil emials",
+    "indirect": "I'm putting together a history of our Arizona expansion effort. What correspondence do I have on it?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "list",
+   "gold": [
+    "gmail:6c8beb89a07020c7",
+    "gmail:f0ce25ae65c97976"
+   ],
+   "evidence": [
+    "We are looking forward to seeing you next week at the ELECTRIC POWER 2002",
+    "Here is an abstract I received for the Natural Gas Infrastructure track"
+   ],
+   "answer": "The session chair kit reminder and the forwarded Fred Owens abstract",
+   "wordings": {
+    "question": "Which emails did Carrie Shapiro send me about the Electric Power conference?",
+    "imperative": "List the messages from Carrie Shapiro at the trade fair group.",
+    "terse": "carrie shapiro emials conference",
+    "indirect": "I'm going through what the conference manager sent me as a track organizer and session chair. What did she send?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "list",
+   "gold": [
+    "gmail:54a4f6f0ad8af9d1",
+    "gmail:175594726e04d6be",
+    "gmail:6a960bc20048bcfc"
+   ],
+   "evidence": [
+    "One of the Iowa congresswomen told us BP was out in her district",
+    "Good update on U.S. and Canadian supply trends.",
+    "Watson: Enron Upside 'Clearly Worth Doing the Deal'"
+   ],
+   "answer": "The Iowa pipeline note, the CERA supply brief, and the NGI merger article",
+   "wordings": {
+    "question": "Which items did Lorna Brennan forward that I received?",
+    "imperative": "List what Lorna Brennan sent around to us.",
+    "terse": "lorna brenan forwards",
+    "indirect": "Our Omaha colleague who circulates industry news sends a lot of clippings. Which of hers do I have?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "list",
+   "gold": [
+    "gmail:c54d993e445105cd",
+    "gmail:e0ab31eb634f1076"
+   ],
+   "evidence": [
+    "Former Enron Corp. vice chairman J. Clifford Baxter",
+    "Selling other people up the river to save your own ass is wrong."
+   ],
+   "answer": "The Cliff Baxter suicide news and the exchange about the executive aiding the federal inquiry",
+   "wordings": {
+    "question": "Which emails did I exchange with lmfoust about the Enron scandal?",
+    "imperative": "List my emails with Lmfoust about Enron's collapse.",
+    "terse": "lmfoust enron news emials",
+    "indirect": "My friend on AOL kept sending me news about the company's troubles in early 2002. Which messages do I have?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "list",
+   "gold": [
+    "gmail:54a4f6f0ad8af9d1",
+    "gmail:a494c3c9744af381"
+   ],
+   "evidence": [
+    "What is our status of involvement in the Alaskan Gas scene?",
+    "Here is the presentation given to the North Slope Producer group"
+   ],
+   "answer": "Lorna's forward on the Iowa right-of-way activity and John Goodpasture's Alaska presentation",
+   "wordings": {
+    "question": "Which emails dealt with the Alaskan gas pipeline?",
+    "imperative": "List the messages about the Alaska gas pipeline project.",
+    "terse": "alaska gas pipline emails",
+    "indirect": "I'm preparing for a discussion on North Slope supply coming south. What have I received on that?"
+   }
+  }
+ ]
+}
