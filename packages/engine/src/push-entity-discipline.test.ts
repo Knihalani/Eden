@@ -49,6 +49,8 @@ function setup(items: ContextItem[], config: Partial<typeof CORE_CONFIG> = {}) {
       // The entity discipline under test, over the coverage-only score it was built on (both off since D2360).
       entityLead: true,
       askLexBlend: 0,
+      groundedLead: true,
+      staleSibling: true,
       ...config,
     },
   });

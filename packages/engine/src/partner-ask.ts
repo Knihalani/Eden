@@ -473,6 +473,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
         (x) => (x.admit ?? x.score) >= this.config.candidateScore && !grounded.includes(x) && !this.contradicts(x, cue),
       ),
     ];
+    // `groundedLead` off (D2361): the grounded items compete on their scores beside the rest, not ahead of them.
+    if (!this.config.groundedLead) lexical.sort((a, b) => b.score - a.score);
     const fused = intents.size > 0 ? this.fuseIntent(lexical, scored, intents) : lexical;
     // The stale sibling answers the ask no better than the current record, so it sorts after everything that
     // is not stale: demoted past the cap it still reaches the widened pool for `askReader` to see it there.

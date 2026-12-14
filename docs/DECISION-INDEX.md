@@ -138,6 +138,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2358 | 2026-12-14 | Lab: the generalisation benchmark's dev split grows from 5 corpora to 13. | lab |
 | D2359 | 2026-12-14 | Adopted: phrasing expansion off in the default (`askExpand` false). | adopted |
 | D2360 | 2026-12-14 | Adopted: four ranking defaults that blind questions found wrong, and a name check that read a hyphen as a different person. | adopted |
+| D2361 | 2026-12-14 | Adopted: an ask no longer demotes older mail about an entity as superseded, and what the request grounds competes on its score. | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |

@@ -17,7 +17,8 @@ function partner(sources: Source[], extra: Partial<PartnerDeps> = {}) {
     sources: async () => sources,
     now: () => at,
     ...extra,
-    config: { ...extra.config },
+    // The supersession under test (off in the default since D2361).
+    config: { staleSibling: true, ...extra.config },
   });
   return { p };
 }

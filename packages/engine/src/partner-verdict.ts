@@ -2424,6 +2424,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     peers: readonly Scored[],
     approve: (x: Scored) => boolean = () => true,
   ): (item: ContextItem) => boolean {
+    if (!this.config.staleSibling) return () => false;
     const { phrases, anchoredOf } = this.entityAnchorer(s, cue, entities);
     const yearless = cue.raw.match(YEARS) === null && !MONTH_NAME.test(cue.raw);
     const deliveredSpans = yearless ? this.deliveredEntitySpans(s, cue) : new Map<string, [number, number]>();

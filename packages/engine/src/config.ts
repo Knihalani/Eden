@@ -883,6 +883,20 @@ export interface EngineConfig {
    */
   entityLead: boolean;
   /**
+   * The stale-sibling demotion (D1982): an item about an entity, dated before the newest the pool holds about it,
+   * is superseded and sorts last. Off in the default since D2361: the rule is right for a series of records (this
+   * year's tariff beside last year's), and in a mailbox it read every mail naming the entity but the newest as
+   * superseded — the answer the question asked for sorted past the cap. An item that declares itself dead, or whose
+   * named deadline passed, is still stale (`staleSelf`).
+   */
+  staleSibling: boolean;
+  /**
+   * What the request's people and days ground (D44) leads the ask's pool, ahead of every lexical candidate. Off in
+   * the default since D2361: grounded items compete on their scores, for on blind questions an item grounded by
+   * the entity alone (sharing none of the question's other words) took the seats ahead of the answer.
+   */
+  groundedLead: boolean;
+  /**
    * The bulk demotion's engagement prong (D2346): a sender the user never wrote to, writing three times or more, is
    * read as bulk. Off in the default since D2360: in a work mailbox the colleague or list the user only reads is
    * most of the mail, and the answers with it. The mailbox's own bulk classification still demotes.
@@ -1395,6 +1409,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   dayYearFloor: false,
   denseFusion: 0,
   entityLead: false,
+  staleSibling: false,
+  groundedLead: false,
   engagementBulk: false,
   askReader: true,
   askReaderPool: 15,
