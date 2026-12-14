@@ -3534,7 +3534,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return namesRef(this.frame(cue), x.item);
   }
 
-  /** Whether an imperative's candidate holds evidence beyond the bare participant name (`beyondName` exempts the act). */
+  /** Whether an imperative's candidate holds evidence beyond the bare participant name
+   * (`beyondName` exempts the act). */
   private bearsOnAct(x: Scored, cue: Cue): boolean {
     return x.beyond !== 0 || !this.imperative(cue);
   }
