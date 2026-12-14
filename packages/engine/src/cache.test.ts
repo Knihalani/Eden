@@ -95,6 +95,30 @@ describe("recipient indexing (D2345)", () => {
     expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
   });
 
+  test("a semicolon gathering's comma display name stays one attendee", () => {
+    const cache = new ItemCache();
+    const people = [
+      "Lee, Dana <dana@example.com>",
+      "Robin Carter <robin@example.com>",
+      "sam@example.com",
+      "max@example.com",
+      "jo@example.com",
+      "rob@example.com",
+    ].join("; ");
+    cache.put(alice, [
+      {
+        id: "cal:1",
+        sourceId: "cal",
+        ref: "1",
+        title: "Team standup",
+        text: "Weekly sync",
+        meta: { people },
+      },
+    ]);
+    const q = termIds("lee", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
+  });
+
   test("a recipient known only by display name indexes too", () => {
     const cache = new ItemCache();
     cache.put(alice, [

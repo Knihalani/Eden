@@ -788,18 +788,37 @@ interface AddressingRecipient {
   email: string;
 }
 
+const RECIPIENT_PART_DELIMITER = /[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/;
+const PEOPLE_PART_DELIMITER = /;(?=(?:[^"]*"[^"]*")*[^"]*$)/;
+
 /** The recipient entries of one structured field, delimiters inside quotes left within the display name. */
-function recipientParts(value: string): string[] {
+function recipientParts(value: string, delimiter = RECIPIENT_PART_DELIMITER): string[] {
   return value
-    .split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .split(delimiter)
     .map((part) => part.trim())
     .filter(Boolean);
 }
 
+/** A gathering's entries, semicolon-joined when the sources' own delimiter is present. */
+function recipientPartsOf(value: string, people = false): { parts: string[]; semicolonJoined: boolean } {
+  // Sources join a gathering's entries by semicolon. When one is present a comma is the unquoted display name's
+  // own ("Lee, Dana"), not another entry's delimiter; a comma-only field still reads commas as before.
+  const semicolonJoined = people && value.includes(";");
+  return {
+    parts: recipientParts(value, semicolonJoined ? PEOPLE_PART_DELIMITER : RECIPIENT_PART_DELIMITER),
+    semicolonJoined,
+  };
+}
+
 /** The recipients of one entry; a clipped or empty entry is none. */
-function recipientsOfPart(part: string, clippedTail: boolean): AddressingRecipient[] {
+function recipientsOfPart(part: string, clippedTail: boolean, commasInDisplay = false): AddressingRecipient[] {
   // A header clipped inside an angle address is no recipient at all.
   if ((part.match(/</g)?.length ?? 0) > (part.match(/>/g)?.length ?? 0)) return [];
+  if (commasInDisplay) {
+    const angleAt = part.indexOf("<");
+    const display = angleAt > 0 ? part.slice(0, angleAt).trim() : "";
+    if (display.includes(",") && !display.includes('"')) part = `"${display}" ${part.slice(angleAt)}`;
+  }
   const pairs = addressPairs(part);
   if (pairs.length > 0) return pairs;
   if (clippedTail) return [];
@@ -843,8 +862,9 @@ function indexRecipientPart(
   clippedTail: boolean,
   state: RecipientLinesState,
   carried: (needle: string) => boolean,
+  commasInDisplay = false,
 ): void {
-  for (const { display, email } of recipientsOfPart(part, clippedTail)) {
+  for (const { display, email } of recipientsOfPart(part, clippedTail, commasInDisplay)) {
     const name = display.replace(/\s+/g, " ").trim();
     const key = recipientKey(display, email);
     if (!key || state.seen.has(key)) continue;
@@ -858,24 +878,36 @@ function indexRecipientPart(
 }
 
 /** The recipient lines a structured field adds, capped whole and deduplicated across its entries. */
-function recipientLines(value: string, carried: (needle: string) => boolean, seen: Set<string>): string[] {
+function recipientLines(
+  value: string,
+  carried: (needle: string) => boolean,
+  seen: Set<string>,
+  people = false,
+): string[] {
   const state: RecipientLinesState = { seen, room: RECIPIENT_INDEX_CHARS, lines: [] };
-  const parts = recipientParts(value);
+  const { parts, semicolonJoined } = recipientPartsOf(value, people);
   for (const [index, part] of parts.entries()) {
     // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
     // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
-    indexRecipientPart(part, value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1, state, carried);
+    indexRecipientPart(
+      part,
+      value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1,
+      state,
+      carried,
+      semicolonJoined,
+    );
   }
   return state.lines;
 }
 
 /** The field's distinct recipients: a repeated attendee is one person in the gathering, not a second seat. */
-function recipientCount(value: string): number {
+function recipientCount(value: string, people = false): number {
   const seen = new Set<string>();
-  const parts = recipientParts(value);
+  const { parts, semicolonJoined } = recipientPartsOf(value, people);
   for (const [index, part] of parts.entries()) {
     const clippedTail = value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
-    for (const { display, email } of recipientsOfPart(part, clippedTail)) seen.add(recipientKey(display, email));
+    for (const { display, email } of recipientsOfPart(part, clippedTail, semicolonJoined))
+      seen.add(recipientKey(display, email));
   }
   seen.delete("");
   return seen.size;
@@ -901,8 +933,8 @@ function indexedText(item: ContextItem): string {
   for (const k of ["to", "cc", "people"]) {
     const v = meta[k];
     if (typeof v !== "string" || v.length === 0) continue;
-    if (k === "people" && recipientCount(v) > PEOPLE_INDEX_MAX) continue;
-    extra.push(...recipientLines(v, carried, seen));
+    if (k === "people" && recipientCount(v, true) > PEOPLE_INDEX_MAX) continue;
+    extra.push(...recipientLines(v, carried, seen, k === "people"));
   }
   return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
 }
