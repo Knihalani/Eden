@@ -47,14 +47,14 @@ that widens a gap is overfitting, whatever it does to the development score.
 Every structural feature reads a **source-neutral item contract**, and each source maps into it. Mail is one mapping,
 not the model.
 
-| Role | Mail | Chat | Issue / ticket | Doc / wiki | Calendar | Record |
-| ---- | ---- | ---- | -------------- | ---------- | -------- | ------ |
-| `author` | From | message author | reporter / commenter | last editor | organiser | owner |
-| `audience` | To, Cc | channel members / DM peer | assignee, watchers | shared with | attendees | contact |
-| `container` | thread | channel / thread | issue | page / folder | calendar | table |
-| `kind` | message, receipt… | message | issue, comment | page | event | the record's type |
-| `times` | sent | posted | opened, due, closed | edited | start, end | created, due |
-| `state` | read, category | — | open, closed, blocked | — | accepted, cancelled | stage |
+| Role        | Mail              | Chat                      | Issue / ticket        | Doc / wiki    | Calendar            | Record            |
+| ----------- | ----------------- | ------------------------- | --------------------- | ------------- | ------------------- | ----------------- |
+| `author`    | From              | message author            | reporter / commenter  | last editor   | organiser           | owner             |
+| `audience`  | To, Cc            | channel members / DM peer | assignee, watchers    | shared with   | attendees           | contact           |
+| `container` | thread            | channel / thread          | issue                 | page / folder | calendar            | table             |
+| `kind`      | message, receipt… | message                   | issue, comment        | page          | event               | the record's type |
+| `times`     | sent              | posted                    | opened, due, closed   | edited        | start, end          | created, due      |
+| `state`     | read, category    | —                         | open, closed, blocked | —             | accepted, cancelled | stage             |
 
 Rules that follow from it:
 
@@ -92,29 +92,29 @@ Rules that follow from it:
 Real public data where it exists, synthetic where it does not; never real private data in the repository. Licences
 are checked before any download.
 
-| Kind | Candidates |
-| ---- | ---------- |
-| Mail | Enron (about 150 people's mailboxes); public mailing-list archives |
-| Chat | public chat logs and dialogue corpora; simulated channels with real-world message shapes |
-| Issues / tickets | public issue trackers' exports |
-| Docs / wiki | public wikis and documentation sets |
-| Q&A threads | Stack Exchange data dumps |
-| Calendar, notes, records, memory | the simulation (`packages/sim`), extended to emit these kinds in each person's world |
-| Unknown MCP | lab MCP servers with schemas Eden has never seen, wrapping the corpora above |
+| Kind                             | Candidates                                                                               |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Mail                             | Enron (about 150 people's mailboxes); public mailing-list archives                       |
+| Chat                             | public chat logs and dialogue corpora; simulated channels with real-world message shapes |
+| Issues / tickets                 | public issue trackers' exports                                                           |
+| Docs / wiki                      | public wikis and documentation sets                                                      |
+| Q&A threads                      | Stack Exchange data dumps                                                                |
+| Calendar, notes, records, memory | the simulation (`packages/sim`), extended to emit these kinds in each person's world     |
+| Unknown MCP                      | lab MCP servers with schemas Eden has never seen, wrapping the corpora above             |
 
 The simulation's worlds become multi-source per person, so a cross-source question ("what did Dana say about the
 renewal") has its gold answer in chat for one user and in mail or a ticket for another.
 
 ## Phases
 
-| # | Work | Exit |
-| - | ---- | ---- |
-| 0 | **Freeze new lanes.** No new question-shape or source-specific special case until phase 2 reports. Bug fixes and measurement only. | The owner agrees. |
-| 1 | **The generalisation benchmark.** Loaders that turn each corpus into lab worlds served through Eden's own source interface (and through MCP for the unknown-server arm); a question writer (model, one-time cost, or the subagent transport at $0, D1101); wording variants; the splits; a $0 retrieval-level scorer (does the answer contain the gold item within the byte budget, per wording and per source kind) and a sampled agent-level run. | `bun run gen:bench` reports scores per axis and source kind, the gaps, and the worst wording, with intervals. |
-| 2 | **Baseline and ablation.** Current main on every split; then each special case switched off in turn (payment, spend, contact enumeration, timed synthesis, next-event, when-ask, typo correction, role mailboxes, thread collapse, bulk demotion). | A table: which help on held-out sources, users and wordings, and which only on the mailbox they were built on. |
-| 3 | **The source-neutral item contract.** The role model above in `@eden/protocol`; mappings for every shipped source (gmail, calendar, files, generic MCP); schema-driven inference for unknown MCP servers; the conformance harness rewritten to measure roles instead of mail fields; engine readers moved from `meta.from`/`to`/`cc`/`category`/`start` to roles, with mail scores unchanged. | Engine source-name count falls to zero; non-mail kinds gain on the locked test; mail does not fall. |
-| 4 | **One general query plan.** Replace the lanes with one interpretation of the question over roles: entities, time window, the user's role (author, audience), the item kind, the operation (find, list, latest, count, compare). "Who have I written to about X" becomes "items I authored whose audience is someone, about X" — mail, chat and comments alike. The interpretation comes from the local model when one is configured and from a generic parser (dates, entities, roles) when not. One executor filters, orders and renders. | Matches or beats the lanes on the locked test, with smaller gaps; the lanes it replaces are deleted. |
-| 5 | **Real users, several sources.** The pilot kit (PILOT.md) on someone else's accounts, with at least two source kinds each, then the owner's, with blind marks. | The first real-data paired result across users and source kinds. |
+| #   | Work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Exit                                                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| 0   | **Freeze new lanes.** No new question-shape or source-specific special case until phase 2 reports. Bug fixes and measurement only.                                                                                                                                                                                                                                                                                                                                                                                                         | The owner agrees.                                                                                              |
+| 1   | **The generalisation benchmark.** Loaders that turn each corpus into lab worlds served through Eden's own source interface (and through MCP for the unknown-server arm); a question writer (model, one-time cost, or the subagent transport at $0, D1101); wording variants; the splits; a $0 retrieval-level scorer (does the answer contain the gold item within the byte budget, per wording and per source kind) and a sampled agent-level run.                                                                                        | `bun run gen:bench` reports scores per axis and source kind, the gaps, and the worst wording, with intervals.  |
+| 2   | **Baseline and ablation.** Current main on every split; then each special case switched off in turn (payment, spend, contact enumeration, timed synthesis, next-event, when-ask, typo correction, role mailboxes, thread collapse, bulk demotion).                                                                                                                                                                                                                                                                                         | A table: which help on held-out sources, users and wordings, and which only on the mailbox they were built on. |
+| 3   | **The source-neutral item contract.** The role model above in `@eden/protocol`; mappings for every shipped source (gmail, calendar, files, generic MCP); schema-driven inference for unknown MCP servers; the conformance harness rewritten to measure roles instead of mail fields; engine readers moved from `meta.from`/`to`/`cc`/`category`/`start` to roles, with mail scores unchanged.                                                                                                                                              | Engine source-name count falls to zero; non-mail kinds gain on the locked test; mail does not fall.            |
+| 4   | **One general query plan.** Replace the lanes with one interpretation of the question over roles: entities, time window, the user's role (author, audience), the item kind, the operation (find, list, latest, count, compare). "Who have I written to about X" becomes "items I authored whose audience is someone, about X" — mail, chat and comments alike. The interpretation comes from the local model when one is configured and from a generic parser (dates, entities, roles) when not. One executor filters, orders and renders. | Matches or beats the lanes on the locked test, with smaller gaps; the lanes it replaces are deleted.           |
+| 5   | **Real users, several sources.** The pilot kit (PILOT.md) on someone else's accounts, with at least two source kinds each, then the owner's, with blind marks.                                                                                                                                                                                                                                                                                                                                                                             | The first real-data paired result across users and source kinds.                                               |
 
 ## Not in this plan
 

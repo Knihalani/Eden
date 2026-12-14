@@ -1,0 +1,236 @@
+/**
+ * The generalisation benchmark's harness (plans/generalisation.md, D2350): one corpus served to the engine exactly as
+ * `eden-local` runs it — the shipped default configuration with local mode's `compactAsk` (main.ts, D2310), the
+ * background sync filling the user's local copy, no model — then asked questions. What is scored is what the agent
+ * would be handed: the answer's citations and text.
+ *
+ * Two ways to serve a source:
+ * - `first-party`: a connector Eden ships (gmail, calendar): the items are exactly that connector's (the loaders
+ *   write them so), served by a term search and a newest-first listing;
+ * - `mcp`: an MCP server Eden has never seen, in the platform's own JSON shape, through the real `McpSource` in
+ *   discovery mode (no tool names, no mapping): the "any source" arm.
+ */
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { ContextPartner, ItemCache } from "@eden/engine";
+import { SourceMap } from "@eden/graph";
+import { Budget } from "@eden/llm";
+import type { AskResponse, ContextItem, Scope } from "@eden/protocol";
+import { McpSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
+import type { Corpus, CorpusSource } from "./corpus";
+
+const STOP = new Set(
+  "the a an and or of to in on for with at by from is are was were be been do did does i me my we our you your it its this that what when where who which how about any have has had not".split(
+    " ",
+  ),
+);
+
+export const termsOf = (text: string): string[] => [
+  ...new Set(
+    (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'.@-]*/gu) ?? []).filter((w) => w.length > 1 && !STOP.has(w)),
+  ),
+];
+
+/**
+ * A connector's search, as most mail, chat and tracker APIs behave: any of the query's words (and its entities as
+ * phrases), ranked by how many distinct words an item holds, newest first among ties. Deliberately plain: the engine,
+ * not the source, is under test.
+ */
+export class TermIndex {
+  private readonly lowered: string[];
+  constructor(readonly items: readonly { title: string; text: string; time: number }[]) {
+    this.lowered = items.map((i) => `${i.title}\n${i.text}`.toLowerCase());
+  }
+  search(text: string, entities: readonly string[], limit: number): number[] {
+    const words = [...termsOf(text), ...entities.map((e) => e.toLowerCase()).filter((e) => e.length > 1)];
+    if (words.length === 0) return [];
+    const hits: { i: number; n: number }[] = [];
+    for (let i = 0; i < this.lowered.length; i++) {
+      const t = this.lowered[i]!;
+      let n = 0;
+      for (const w of words) if (t.includes(w)) n++;
+      if (n > 0) hits.push({ i, n });
+    }
+    hits.sort((a, b) => b.n - a.n || this.items[b.i]!.time - this.items[a.i]!.time);
+    return hits.slice(0, limit).map((h) => h.i);
+  }
+}
+
+/** A first-party connector over a corpus source: its items verbatim, a term search, a newest-first listing. */
+export class FirstPartySource implements Source {
+  readonly kind = "gen";
+  readonly id: string;
+  readonly description: string;
+  readonly fetchesById = true;
+  readonly calls = { search: 0, list: 0 };
+  private readonly items: ContextItem[];
+  private readonly index: TermIndex;
+  private readonly byRef: Map<string, ContextItem>;
+
+  constructor(source: CorpusSource) {
+    this.id = source.id;
+    this.description = source.description;
+    this.items = [...source.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    this.index = new TermIndex(this.items.map((i) => ({ title: i.title, text: i.text, time: i.updatedAt ?? 0 })));
+    this.byRef = new Map(this.items.map((i) => [i.ref, i]));
+    if (source.listsByTime) Object.defineProperty(this, "listsByTime", { value: true });
+  }
+
+  async search(query: SearchQuery): Promise<ContextItem[]> {
+    this.calls.search++;
+    return this.index.search(query.text, query.entities, query.limit).map((i) => this.items[i]!);
+  }
+
+  async fetch(ref: string): Promise<ContextItem | null> {
+    return this.byRef.get(ref) ?? null;
+  }
+
+  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+    this.calls.list++;
+    const at = Math.max(0, Number(cursor ?? 0) || 0);
+    const items = this.items.slice(at, at + limit);
+    return { items, next: at + limit < this.items.length ? String(at + limit) : null };
+  }
+}
+
+/** A platform's own JSON row for an item, as its MCP server would return it; the loader writes it in `meta.row`. */
+export function rowOf(item: ContextItem): Record<string, unknown> {
+  if (item.meta?.row) return JSON.parse(item.meta.row) as Record<string, unknown>;
+  // A mail item served by an unfamiliar mail server: the message as such servers commonly return it.
+  const m = item.meta ?? {};
+  return {
+    id: item.ref,
+    subject: item.title,
+    ...(m.from ? { from: m.from } : {}),
+    ...(m.to ? { to: m.to } : {}),
+    ...(m.cc ? { cc: m.cc } : {}),
+    ...(item.updatedAt ? { date: new Date(item.updatedAt).toISOString() } : {}),
+    body: item.text.replace(/\n+From: [\s\S]*$/, ""),
+  };
+}
+
+/**
+ * An unfamiliar MCP server over a corpus source: a read-only search tool and a cursor-paged list tool returning the
+ * platform's own rows, connected through `McpSource` in discovery mode — Eden is told nothing about the server.
+ */
+export function mcpSource(source: CorpusSource): McpSource {
+  const items = [...source.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const rows = items.map(rowOf);
+  const index = new TermIndex(items.map((i) => ({ title: i.title, text: i.text, time: i.updatedAt ?? 0 })));
+  const noun = source.kind === "issues" ? "issues" : source.kind === "chat" ? "messages" : "posts";
+  const make = () => {
+    const server = new McpServer({ name: `${source.kind}-server`, version: "1.0.0" });
+    const ro = { annotations: { readOnlyHint: true } };
+    server.registerTool(
+      `search_${noun}`,
+      {
+        description: `Search ${noun} by keywords.`,
+        inputSchema: { query: z.string(), limit: z.number().optional() },
+        ...ro,
+      },
+      async ({ query, limit }) => ({
+        content: [
+          { type: "text", text: JSON.stringify({ results: index.search(query, [], limit ?? 20).map((i) => rows[i]) }) },
+        ],
+      }),
+    );
+    server.registerTool(
+      `list_${noun}`,
+      {
+        description: `List ${noun}, newest first.`,
+        inputSchema: { cursor: z.string().optional(), limit: z.number().optional() },
+        ...ro,
+      },
+      async ({ cursor, limit }) => {
+        const n = limit ?? 50;
+        const at = Math.max(0, Number(cursor ?? 0) || 0);
+        const page = rows.slice(at, at + n);
+        const next = at + n < rows.length ? { nextCursor: String(at + n) } : {};
+        return { content: [{ type: "text", text: JSON.stringify({ results: page, ...next }) }] };
+      },
+    );
+    return server;
+  };
+  return new McpSource({
+    id: source.id,
+    description: source.description,
+    transport: () => {
+      const [client, side] = InMemoryTransport.createLinkedPair();
+      void make().connect(side);
+      return client;
+    },
+  });
+}
+
+export type Serve = "first-party" | "mcp";
+
+/** How each source kind is served by default: the kinds Eden ships connectors for, and MCP for every other. */
+export const defaultServe = (s: CorpusSource): Serve =>
+  s.kind === "mail" || s.kind === "calendar" ? "first-party" : "mcp";
+
+export interface Harness {
+  scope: Scope;
+  ask(question: string, maxItems?: number): Promise<AskResponse>;
+  /** The copy's size per source after the sync ran. */
+  copy: Record<string, number>;
+  close(): Promise<void>;
+}
+
+/**
+ * Builds the local partner over a corpus and runs its background sync until the copy stops growing (`ticks` at most,
+ * a simulated minute each): a user who has had Eden running for a while. `fresh` stops at the first warm copy instead.
+ */
+export async function openHarness(
+  corpus: Corpus,
+  options: {
+    serve?: (s: CorpusSource) => Serve;
+    ticks?: number;
+    fresh?: boolean;
+    config?: Record<string, unknown>;
+  } = {},
+): Promise<Harness> {
+  const serve = options.serve ?? defaultServe;
+  const sources: Source[] = corpus.sources.map((s) => (serve(s) === "mcp" ? mcpSource(s) : new FirstPartySource(s)));
+  let clock = corpus.now;
+  const now = () => clock;
+  const partner = new ContextPartner({
+    sources: async () => sources,
+    sourceMap: new SourceMap(":memory:"),
+    cache: new ItemCache(),
+    budget: new Budget(),
+    model: null,
+    // Local mode's own default (main.ts: `{ compactAsk: true }` when no EDEN_ENGINE_CONFIG is set, D2310).
+    config: { compactAsk: true, ...options.config },
+    now,
+  });
+  const scope: Scope = { tenantId: "gen", userId: corpus.id };
+  await partner.observe({ ...scope, sessionId: "gen-start", at: now(), kind: "session_start", agent: "gen" });
+  const sync = partner.sync!;
+  const size = () => sync.progress().find((p) => p.items >= 0)?.items ?? 0;
+  const max = options.ticks ?? 4000;
+  let still = 0;
+  let last = -1;
+  for (let t = 0; t < max; t++) {
+    clock += 60_000;
+    const made = await sync.tick();
+    if (options.fresh && sync.warm(scope)) break;
+    const n = size();
+    still = n === last && made === 0 ? still + 1 : 0;
+    last = n;
+    if (sync.warm(scope) && still >= 30) break;
+  }
+  const progress = sync.progress()[0];
+  const copy = Object.fromEntries(Object.entries(progress?.sources ?? {}).map(([k, v]) => [k, v.items]));
+  let n = 0;
+  return {
+    scope,
+    copy,
+    ask: (question, maxItems) =>
+      partner.ask({ ...scope, sessionId: `gen-${n++}`, question, ...(maxItems ? { maxItems } : {}) }),
+    close: async () => {
+      partner.stopSync();
+      for (const s of sources) await s.close?.();
+    },
+  };
+}

@@ -1,0 +1,78 @@
+/**
+ * `bun run gen:build` — builds the generalisation benchmark's corpora into `EDEN_GEN_DIR` (outside the repository) and
+ * writes each corpus's question-writer packet: a seeded sample of its items with what a writer needs (title, date,
+ * people, an excerpt) and nothing about the engine. Inputs are the public datasets, already downloaded:
+ *   EDEN_GEN_RAW/maildir                 Enron (https://www.cs.cmu.edu/~enron/enron_mail_20150507.tar.gz)
+ *   EDEN_GEN_RAW/se-<site>               Stack Exchange dumps (archive.org/details/stackexchange), extracted
+ *   EDEN_GEN_RAW/gh-issues.jsonl         huggingface.co/datasets/lewtun/github-issues
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Rng } from "../rng";
+import { genDir, itemCount, writeCorpus, type Corpus } from "./corpus";
+import { enronCorpus } from "./enron";
+import { githubIssuesCorpus, stackExchangeCorpus } from "./public";
+import { SPLITS, type Split } from "./splits";
+
+export interface PacketItem {
+  key: string;
+  kind: string;
+  title: string;
+  date: string;
+  from?: string;
+  to?: string;
+  text: string;
+}
+
+/** A writer's sample: a third from the newest 3,000 items (the default copy), the rest from the whole corpus. */
+export function packetOf(corpus: Corpus, n: number, seed: number): PacketItem[] {
+  const rng = new Rng(seed);
+  const all = corpus.sources.flatMap((s) => s.items.map((i) => ({ s, i })));
+  const usable = all.filter(({ i }) => i.text.trim().length >= 200);
+  const newest = usable.slice(0, 3000);
+  const picked = new Map<string, (typeof all)[number]>();
+  const draw = (from: typeof usable, want: number) => {
+    for (let tries = 0; picked.size < want && tries < want * 20 && from.length; tries++) {
+      const x = from[Math.floor(rng.next() * from.length)]!;
+      picked.set(x.i.id, x);
+    }
+  };
+  draw(newest, Math.ceil(n / 3));
+  draw(usable, n);
+  return [...picked.values()].map(({ s, i }) => ({
+    key: i.id,
+    kind: s.kind,
+    title: i.title,
+    date: new Date(i.updatedAt ?? corpus.now).toISOString().slice(0, 16).replace("T", " "),
+    ...(i.meta?.from || i.meta?.author ? { from: i.meta?.from ?? i.meta?.author } : {}),
+    ...(i.meta?.to ? { to: i.meta.to.slice(0, 300) } : {}),
+    text: i.text.replace(/\s+\n/g, "\n").slice(0, 1500),
+  }));
+}
+
+export function buildCorpus(raw: string, spec: Split["corpora"][number]): Corpus {
+  if (spec.origin === "enron") return enronCorpus(join(raw, "maildir"), spec.name);
+  if (spec.origin === "stackexchange")
+    return stackExchangeCorpus(join(raw, `se-${spec.name}`), `${spec.name}.stackexchange.com`);
+  return githubIssuesCorpus(join(raw, "gh-issues.jsonl"), spec.name);
+}
+
+if (import.meta.main) {
+  const raw = process.env.EDEN_GEN_RAW;
+  if (!raw) throw new Error("set EDEN_GEN_RAW to the directory holding the downloaded datasets");
+  const root = genDir();
+  mkdirSync(join(root, "packets"), { recursive: true });
+  for (const split of SPLITS) {
+    for (const spec of split.corpora) {
+      const corpus = buildCorpus(raw, spec);
+      writeCorpus(corpus, root);
+      const packet = packetOf(corpus, 40, 2350);
+      const file = join(root, "packets", `${corpus.id.replace(/[^\w.-]+/g, "_")}.json`);
+      writeFileSync(
+        file,
+        JSON.stringify({ corpus: corpus.id, user: corpus.user, split: split.name, items: packet }, null, 1),
+      );
+      console.log(`${split.name}\t${corpus.id}\t${itemCount(corpus)} items\t${file}`);
+    }
+  }
+}

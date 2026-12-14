@@ -1,0 +1,186 @@
+/**
+ * `bun run gen:bench` — runs the generalisation benchmark (plans/generalisation.md, D2350): every corpus of the splits
+ * through the local engine (harness.ts), every committed question in its four wordings, scored model-free (score.ts).
+ *
+ *   --split dev|test|all     which split (default dev; test is the locked set: run it at milestones only)
+ *   --serve default|mcp      default: shipped connectors for mail, an unfamiliar MCP server for every other kind;
+ *                            mcp: every source, mail included, through an unfamiliar MCP server
+ *   --fresh                  stop the sync at the first warm copy instead of a settled one
+ *   --config JSON            engine config overrides (an ablation: '{"contactLane":false}')
+ *   --out NAME               writes EDEN_GEN_DIR/runs/NAME.json (default: the split and serve)
+ *
+ * Corpora are read from EDEN_GEN_DIR (`gen:build` writes them); questions from bench/gen/questions.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { corpusFile, genDir, readCorpus, type Corpus } from "./corpus";
+import { openHarness, type Serve } from "./harness";
+import { meanCi, Resolver, scoreAnswer, WORDINGS, type QuestionSet, type Scored, type Wording } from "./score";
+import { SPLITS } from "./splits";
+
+export const QUESTIONS_DIR = join(import.meta.dir, "../../../../bench/gen/questions");
+export const questionsFile = (corpusId: string) => join(QUESTIONS_DIR, `${corpusId.replace(/[^\w.-]+/g, "_")}.json`);
+
+export interface Row {
+  split: string;
+  corpus: string;
+  sourceKind: string;
+  serve: Serve;
+  question: string;
+  kind: string;
+  wording: Wording;
+  cited: number;
+  shown: number;
+  citations: number;
+  ms: number;
+}
+
+const corpusIdOf = (spec: { origin: string; name: string }) =>
+  spec.origin === "stackexchange" ? `stackexchange:${spec.name}.stackexchange.com` : `${spec.origin}:${spec.name}`;
+
+export async function runCorpus(
+  corpus: Corpus,
+  set: QuestionSet,
+  split: string,
+  options: { serve: "default" | "mcp"; fresh: boolean; config?: Record<string, unknown> },
+): Promise<{ rows: Row[]; copy: Record<string, number> }> {
+  const serveOf = (kind: string): Serve =>
+    options.serve === "mcp" ? "mcp" : kind === "mail" || kind === "calendar" ? "first-party" : "mcp";
+  const harness = await openHarness(corpus, {
+    serve: (s) => serveOf(s.kind),
+    fresh: options.fresh,
+    ...(options.config ? { config: options.config } : {}),
+  });
+  const resolver = new Resolver(corpus);
+  const sourceKind = corpus.sources.map((s) => s.kind).join("+");
+  const rows: Row[] = [];
+  try {
+    for (const q of set.questions) {
+      for (const wording of WORDINGS) {
+        const t0 = performance.now();
+        const res = await harness.ask(q.wordings[wording]);
+        const s: Scored = scoreAnswer(q, res, resolver);
+        rows.push({
+          split,
+          corpus: corpus.id,
+          sourceKind,
+          serve: serveOf(corpus.sources[0]!.kind),
+          question: q.id,
+          kind: q.kind,
+          wording,
+          ...s,
+          ms: Math.round(performance.now() - t0),
+        });
+      }
+    }
+  } finally {
+    await harness.close();
+  }
+  return { rows, copy: harness.copy };
+}
+
+const pct = (x: number) => (Number.isNaN(x) ? "  –  " : `${(100 * x).toFixed(1)}`.padStart(5));
+const ci = (c: ReturnType<typeof meanCi>) => `${pct(c.mean)} [${pct(c.lo)}, ${pct(c.hi)}] n=${c.n}`;
+
+/** Per question: mean over wordings, and worst over wordings. */
+function perQuestion(rows: Row[], field: "cited" | "shown") {
+  const by = new Map<string, Row[]>();
+  for (const r of rows) {
+    const k = `${r.corpus}#${r.question}`;
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  return [...by.values()].map((rs) => ({
+    mean: rs.reduce((a, r) => a + r[field], 0) / rs.length,
+    worst: Math.min(...rs.map((r) => r[field])),
+    first: rs[0]!,
+  }));
+}
+
+export function report(rows: Row[]): string {
+  const out: string[] = [];
+  const line = (label: string, rs: Row[]) => {
+    const pc = perQuestion(rs, "cited");
+    const ps = perQuestion(rs, "shown");
+    out.push(
+      `${label.padEnd(44)} cited ${ci(meanCi(pc.map((q) => q.mean)))}  worst ${pct(meanCi(pc.map((q) => q.worst)).mean)}` +
+        `   shown ${pct(meanCi(ps.map((q) => q.mean)).mean)}  worst ${pct(meanCi(ps.map((q) => q.worst)).mean)}`,
+    );
+  };
+  const group = (title: string, key: (r: Row) => string) => {
+    out.push(`\n${title}`);
+    const keys = [...new Set(rows.map(key))].sort();
+    for (const k of keys)
+      line(
+        `  ${k}`,
+        rows.filter((r) => key(r) === k),
+      );
+  };
+  out.push(
+    "Generalisation benchmark (model-free; % of questions; cited = gold reached the answer, shown = its evidence in the text)",
+  );
+  group("By split", (r) => r.split);
+  group("By split and source kind", (r) => `${r.split} ${r.sourceKind} (${r.serve})`);
+  group("By split and question kind", (r) => `${r.split} ${r.kind}`);
+  group("By corpus", (r) => `${r.split} ${r.corpus}`);
+  out.push("\nBy wording (cited, mean over questions)");
+  for (const w of WORDINGS)
+    line(
+      `  ${w}`,
+      rows.filter((r) => r.wording === w),
+    );
+  const comparable = (s: string) => rows.filter((r) => r.split === s && r.kind !== "list");
+  const dev = perQuestion(comparable("dev"), "cited").map((q) => q.mean);
+  const test = perQuestion(comparable("test"), "cited").map((q) => q.mean);
+  if (dev.length && test.length) {
+    const gap = meanCi(dev).mean - meanCi(test).mean;
+    out.push(`\nGap, dev − test on the shared kinds (lookup, who, when), cited: ${(100 * gap).toFixed(1)} points`);
+  }
+  const ms = rows.map((r) => r.ms).sort((a, b) => a - b);
+  out.push(
+    `Ask latency p50 ${ms[Math.floor(ms.length / 2)]} ms, p95 ${ms[Math.floor(ms.length * 0.95)]} ms over ${rows.length} asks`,
+  );
+  return out.join("\n");
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      split: { type: "string", default: "dev" },
+      serve: { type: "string", default: "default" },
+      fresh: { type: "boolean", default: false },
+      config: { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  const serve = values.serve === "mcp" ? "mcp" : "default";
+  const config = values.config ? (JSON.parse(values.config) as Record<string, unknown>) : undefined;
+  const splits = SPLITS.filter((s) => values.split === "all" || s.name === values.split);
+  if (splits.length === 0) throw new Error("--split is dev, test or all");
+  const rows: Row[] = [];
+  for (const split of splits) {
+    for (const spec of split.corpora) {
+      const id = corpusIdOf(spec);
+      if (!existsSync(corpusFile(id))) throw new Error(`${id}: not built (run gen:build with EDEN_GEN_RAW)`);
+      if (!existsSync(questionsFile(id))) throw new Error(`${id}: no questions at ${questionsFile(id)}`);
+      const set = JSON.parse(readFileSync(questionsFile(id), "utf8")) as QuestionSet;
+      const t0 = performance.now();
+      const got = await runCorpus(readCorpus(id), set, split.name, {
+        serve,
+        fresh: values.fresh!,
+        ...(config ? { config } : {}),
+      });
+      rows.push(...got.rows);
+      console.error(
+        `${split.name} ${id}: ${set.questions.length} questions, copy ${JSON.stringify(got.copy)}, ${Math.round(performance.now() - t0)} ms`,
+      );
+    }
+  }
+  const text = report(rows);
+  console.log(text);
+  const dir = join(genDir(), "runs");
+  mkdirSync(dir, { recursive: true });
+  const name = values.out ?? `${values.split}-${serve}${values.fresh ? "-fresh" : ""}`;
+  writeFileSync(join(dir, `${name}.json`), JSON.stringify({ args: values, rows }, null, 0));
+  console.error(`wrote ${join(dir, `${name}.json`)}`);
+}
