@@ -1,6 +1,6 @@
 # Plan: generalisation first
 
-Status: written 2026-12-14, proposed, nothing built. The owner's direction: Eden must work on **any source**, any
+Status: written 2026-12-14, adopted (D2350); phase 1 in progress. The owner's direction: Eden must work on **any source**, any
 user's data and any phrasing — not on the mailbox, the source kinds and the questions it was tuned on.
 
 ## Why now
