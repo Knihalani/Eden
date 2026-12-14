@@ -428,7 +428,7 @@ function thawedDates(t: unknown): DayFacts | undefined {
 /** The indexing semantics version a blob's saved postings were built under (`INDEX_VERSION`): a thaw reading a
  * head stamped otherwise — or never, the form before the stamp — rebuilds the index from the items rather than
  * trusting postings an older binary's indexing wrote. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 /** The JSON head of a fast-thaw blob's zstd section; `arrays` gives each array's kind and length, in order. */
 interface FastHead {
@@ -788,12 +788,24 @@ interface AddressingRecipient {
   email: string;
 }
 
+const RECIPIENT_PART_DELIMITER = /[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/;
+const PEOPLE_PART_DELIMITER = /;(?=(?:[^"]*"[^"]*")*[^"]*$)/;
+
 /** The recipient entries of one structured field, delimiters inside quotes left within the display name. */
-function recipientParts(value: string): string[] {
+function recipientParts(value: string, delimiter = RECIPIENT_PART_DELIMITER): string[] {
   return value
-    .split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .split(delimiter)
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+/** An unquoted comma display before an angle address, quoted so the address parser keeps it whole. */
+function quoteCommaDisplay(part: string): string {
+  const angleAt = part.indexOf("<");
+  if (angleAt <= 0) return part;
+  const display = part.slice(0, angleAt).trim();
+  if (!display.includes(",") || display.includes('"')) return part;
+  return `"${display}" ${part.slice(angleAt)}`;
 }
 
 /** The recipients of one entry; a clipped or empty entry is none. */
@@ -833,16 +845,54 @@ interface RecipientLinesState {
   lines: string[];
 }
 
-function indexRecipientPart(
-  part: string,
-  clippedTail: boolean,
-  state: RecipientLinesState,
+function recipientDisplay(display: string): string {
+  return display.replace(/\s+/g, " ").trim();
+}
+
+function recipientKey(display: string, email: string): string {
+  return email ? `@${email.toLowerCase()}` : recipientDisplay(display).toLowerCase();
+}
+
+/** Keeps the copy of one recipient with the most display name; a bare-address duplicate never replaces it. */
+function rememberRecipient(byKey: Map<string, AddressingRecipient>, recipient: AddressingRecipient): void {
+  const key = recipientKey(recipient.display, recipient.email);
+  if (!key) return;
+  const existing = byKey.get(key);
+  if (!existing || recipientDisplay(recipient.display).length > recipientDisplay(existing.display).length) {
+    byKey.set(key, recipient);
+  }
+}
+
+/** The field's recipients once each, the copy with a display name standing for a bare-address duplicate. */
+function recipientsOfField(value: string, people = false): AddressingRecipient[] {
+  // Sources join a gathering's entries by semicolon. When one is present a comma is the unquoted display name's
+  // own ("Lee, Dana"), not another entry's delimiter; a comma-only field still reads commas as before.
+  const semicolonJoined = people && value.includes(";");
+  const delimiter = semicolonJoined ? PEOPLE_PART_DELIMITER : RECIPIENT_PART_DELIMITER;
+  const parts = recipientParts(value, delimiter);
+  const byKey = new Map<string, AddressingRecipient>();
+  for (const [index, part] of parts.entries()) {
+    // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
+    // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
+    const clippedTail = value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
+    const entry = semicolonJoined ? quoteCommaDisplay(part) : part;
+    for (const recipient of recipientsOfPart(entry, clippedTail)) rememberRecipient(byKey, recipient);
+  }
+  return [...byKey.values()];
+}
+
+/** The recipient lines a structured field adds, capped whole and deduplicated across its entries. */
+function recipientLines(
+  value: string,
   carried: (needle: string) => boolean,
-): void {
-  for (const { display, email } of recipientsOfPart(part, clippedTail)) {
-    const name = display.replace(/\s+/g, " ").trim();
-    const key = email ? `@${email.toLowerCase()}` : name.toLowerCase();
-    if (!key || state.seen.has(key)) continue;
+  seen: Set<string>,
+  people = false,
+): string[] {
+  const state: RecipientLinesState = { seen, room: RECIPIENT_INDEX_CHARS, lines: [] };
+  for (const { display, email } of recipientsOfField(value, people)) {
+    const name = recipientDisplay(display);
+    const key = recipientKey(display, email);
+    if (state.seen.has(key)) continue;
     state.seen.add(key);
     const missing = missingRecipientLine(name, email, carried);
     const line = cappedRecipientLine(missing.line, email, missing.emailMissing, state.room);
@@ -850,19 +900,18 @@ function indexRecipientPart(
     state.lines.push(line);
     state.room -= line.length + 1;
   }
-}
-
-/** The recipient lines a structured field adds, capped whole and deduplicated across its entries. */
-function recipientLines(value: string, carried: (needle: string) => boolean, seen: Set<string>): string[] {
-  const state: RecipientLinesState = { seen, room: RECIPIENT_INDEX_CHARS, lines: [] };
-  const parts = recipientParts(value);
-  for (const [index, part] of parts.entries()) {
-    // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
-    // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
-    indexRecipientPart(part, value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1, state, carried);
-  }
   return state.lines;
 }
+
+/** The field's distinct recipients: a repeated attendee is one person in the gathering, not a second seat. */
+function recipientCount(value: string, people = false): number {
+  return recipientsOfField(value, people).length;
+}
+
+/** A participant list this small is a meeting — intentional addressing exactly as a mail's recipients are.
+ * Past it the list is an audience: twenty attendees match any common first name by chance, the inversion of
+ * the signal the lines exist to carry (the measured calendar noise, D2345). */
+const PEOPLE_INDEX_MAX = 6;
 
 function indexedText(item: ContextItem): string {
   const meta = item.meta;
@@ -876,10 +925,11 @@ function indexedText(item: ContextItem): string {
   };
   const extra: string[] = [];
   const seen = new Set<string>();
-  for (const k of ["to", "cc"]) {
+  for (const k of ["to", "cc", "people"]) {
     const v = meta[k];
     if (typeof v !== "string" || v.length === 0) continue;
-    extra.push(...recipientLines(v, carried, seen));
+    if (k === "people" && recipientCount(v, true) > PEOPLE_INDEX_MAX) continue;
+    extra.push(...recipientLines(v, carried, seen, k === "people"));
   }
   return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
 }
@@ -1683,7 +1733,10 @@ export class ItemCache {
       if (
         old &&
         old.item.title === item.title &&
-        ((old.item.text === item.text && old.item.meta?.to === item.meta?.to && old.item.meta?.cc === item.meta?.cc) ||
+        ((old.item.text === item.text &&
+          old.item.meta?.to === item.meta?.to &&
+          old.item.meta?.cc === item.meta?.cc &&
+          old.item.meta?.people === item.meta?.people) ||
           indexedText(old.item) === indexedText(item))
       ) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its
