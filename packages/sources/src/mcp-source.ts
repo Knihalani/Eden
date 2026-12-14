@@ -614,6 +614,7 @@ function rowItem(sourceId: string, row: Row): ContextItem {
   const ref = rowRef(row) ?? contentRef(identity(row));
   const url = URL_KEYS.map((k) => str(row[k])).find((u) => u && /^https?:\/\//.test(u));
   const meta = structureOf(row);
+  const updatedAt = timeOf(row);
   return {
     id: itemId(sourceId, ref),
     sourceId,
@@ -621,8 +622,49 @@ function rowItem(sourceId: string, row: Row): ContextItem {
     title: first(row, TITLE_KEYS) ?? "",
     text: first(row, TEXT_KEYS) ?? JSON.stringify(row),
     url,
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
     ...(meta ? { meta } : {}),
   };
+}
+
+/**
+ * A key that names a timestamp, by the shape APIs name them rather than by any one API (D2352): `created_at`,
+ * `updatedAt`, `creation_date`, `last_activity_date`, `lastModifiedDateTime`, `date`, `ts`, `timestamp`. Without it an
+ * unfamiliar server's rows carried no time at all (D2351: conformance `timed` 0 on mail, forum and issue rows alike),
+ * so recency, windows and the copy's depth read nothing.
+ */
+const TIME_KEY =
+  /(^|_)(at|date|time|ts|timestamp|datetime|on)$|[a-z](At|Date|Time|DateTime|Timestamp|On)$|^(created|updated|modified|edited|posted|sent|received)$/;
+/** A timestamp of the row's last change, preferred as `updatedAt` over one of its creation. */
+const CHANGED_KEY = /updat|modif|edit|last_?activ|lastActiv/i;
+/** Timestamps that are not when the row was written or changed: a start (D44's `meta.start`), an end, a deadline. */
+const NOT_WRITTEN = /start|end|due|deadline|expir|birth|remind|snooze|scheduled|begin/i;
+const MIN_TIME = Date.UTC(1990, 0, 1);
+const MAX_TIME = Date.UTC(2100, 0, 1);
+
+/** A timestamp as epoch ms: an ISO or RFC 2822 string, or epoch seconds or milliseconds (as a number or a string). */
+export function epochOf(v: unknown): number | undefined {
+  let t: number | undefined;
+  if (typeof v === "number" || (typeof v === "string" && /^\d{9,13}(\.\d+)?$/.test(v))) {
+    const n = Number(v);
+    t = n > 1e11 ? n : n * 1000;
+  } else if (typeof v === "string" && /\d{4}/.test(v) && /[a-z]{3}|\d{4}-\d{2}-\d{2}/i.test(v)) {
+    t = Date.parse(v);
+  }
+  return t !== undefined && Number.isFinite(t) && t >= MIN_TIME && t < MAX_TIME ? Math.round(t) : undefined;
+}
+
+/** When the row was last changed (or, failing that, written), from its own timestamp keys (D2352). */
+export function timeOf(row: Row): number | undefined {
+  let written: number | undefined;
+  for (const [k, v] of Object.entries(row)) {
+    if (!TIME_KEY.test(k) || NOT_WRITTEN.test(k)) continue;
+    const t = epochOf(v);
+    if (t === undefined) continue;
+    if (CHANGED_KEY.test(k)) return t;
+    written ??= t;
+  }
+  return written;
 }
 
 /** Fields naming who takes part in a row: attendees, sender, recipients, owners. */
@@ -641,6 +683,15 @@ const PEOPLE_KEYS = [
   "assignee",
   "owner",
   "members",
+  // D2352: the writer and assignees under the names trackers, forums and chats use.
+  "user",
+  "reporter",
+  "poster",
+  "submitter",
+  "created_by",
+  "createdBy",
+  "posted_by",
+  "assignees",
 ];
 /** Fields holding when a row starts (an event), as an ISO string or Google Calendar's `{ dateTime | date }`. */
 const START_KEYS = ["start", "startTime", "start_time", "startDate", "dtstart", "begin"];
@@ -652,7 +703,9 @@ const START_KEYS = ["start", "startTime", "start_time", "startDate", "dtstart", 
  * positions that write or receive a message: an assignee or owner is a participant, not an addressing.
  */
 const ROLE_KEYS: Record<string, string[]> = {
-  from: ["from", "sender", "author"],
+  // The writer under the names trackers, forums and chats give it (D2352): GitHub's `user`, Jira's `reporter`,
+  // a `created_by`/`posted_by`. An owner, creator or assignee stays a participant (D2336).
+  from: ["from", "sender", "author", "user", "reporter", "poster", "submitter", "created_by", "createdBy", "posted_by"],
   to: ["to", "toRecipients"],
   cc: ["cc", "ccRecipients"],
 };
@@ -672,16 +725,21 @@ function collectPerson(v: unknown, into: string[], keepSelf = false): void {
     for (const part of v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
       if (into.length >= 30) return;
       const entry = part.trim().replace(/"/g, "");
-      if (entry) into.push(entry.slice(0, 200));
+      // An opaque platform id ("U012AB3CD", a numeric user id) names nobody a question or a reader can use.
+      if (entry && !/^(?:[A-Z][A-Z0-9]{7,}|\d+)$/.test(entry)) into.push(entry.slice(0, 200));
     }
   } else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
   else if (v && typeof v === "object" && (keepSelf || !(v as Row).self)) {
     const p = v as Row;
-    const name = str(p.displayName) ?? str(p.name) ?? "";
-    const email = str(p.email) ?? str(p.address) ?? "";
+    // A person object's name under the keys APIs use (D2352): Stack Exchange's `display_name`, GitHub's `login`,
+    // a `username`, `handle` or `real_name`. A number (an id) is not a name.
+    const name = [p.displayName, p.display_name, p.name, p.real_name, p.login, p.username, p.handle].find(
+      (x): x is string => typeof x === "string" && x.trim() !== "",
+    );
+    const email = str(p.email) ?? str(p.address) ?? str(p.email_address) ?? "";
     let entry: string;
     if (email) entry = name ? `${name} <${email}>` : email;
-    else entry = name;
+    else entry = name ?? "";
     if (entry) into.push(entry.slice(0, 200));
   }
 }
@@ -694,8 +752,16 @@ function rolesOf(row: Row): Record<string, string> {
     for (const k of keys) collectPerson(row[k], entries, true);
     if (entries.length > 0) roles[role] = entries.join("; ");
   }
+  // A row that names no writer was written by whoever made it (D2352): Stack Exchange's `owner` is the post's
+  // author, an event's organizer wrote the invitation. Only as a fallback, so mail's sender is never displaced.
+  if (!roles.from && !roles.to && !roles.cc) {
+    const entries: string[] = [];
+    for (const k of MADE_BY_KEYS) if (entries.length === 0) collectPerson(row[k], entries, true);
+    if (entries.length > 0) roles.from = entries[0]!;
+  }
   return roles;
 }
+const MADE_BY_KEYS = ["creator", "owner", "organizer"];
 
 /**
  * Who takes part in a row and when it starts, kept as structure (D44): `meta.people` as "Display Name <email>"

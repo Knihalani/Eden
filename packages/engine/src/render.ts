@@ -200,6 +200,46 @@ function counterpartyOf(
   return "";
 }
 
+/**
+ * An item line's attribution, the same for every source (D2352): whom an addressed item is with (mail's `to`/`cc`,
+ * as before), or who wrote an item that addresses no one (a post, an issue, a page: its `from` role), and its date —
+ * an event's start, otherwise when the item last changed. Before, an item with no mail addressing named nobody and no
+ * item carried a date, so "who wrote …" and "when did …" were unanswerable from a forum or a tracker's packet.
+ */
+function tagOf(
+  item: { meta?: Record<string, string>; updatedAt?: number },
+  identity: OwnIdentity,
+  book?: ReadonlyMap<string, string>,
+  withDate = true,
+): string {
+  const meta = item.meta;
+  let who = "";
+  if (meta?.to || meta?.cc) {
+    const whom = counterpartyOf(meta, identity, book);
+    if (whom) who = `with ${whom}`;
+  } else if (meta?.from) {
+    const writer = partyOf(meta.from, (d, e) => ownParty(d, e, identity), book);
+    if (writer) who = `by ${writer}`;
+  } else if (meta) {
+    const whom = counterpartyOf(meta, identity, book);
+    if (whom) who = `with ${whom}`;
+  }
+  const start = meta?.start && /^\d{4}-\d{2}-\d{2}/.test(meta.start) ? meta.start.slice(0, 10) : "";
+  const at = item.updatedAt;
+  // A time before 1990 is a placeholder (0, a parse of nothing), not when anything was written.
+  const date = !withDate
+    ? ""
+    : start ||
+      (at !== undefined && Number.isFinite(at) && at >= PLAUSIBLE_TIME ? new Date(at).toISOString().slice(0, 10) : "");
+  const tag = [who, date].filter(Boolean).join(", ");
+  return tag ? ` (${tag})` : "";
+}
+
+const PLAUSIBLE_TIME = Date.UTC(1990, 0, 1);
+
+/** A title and its tag; with no title the tag stands alone, never after an empty one. */
+const titled = (title: string, tag: string) => (title.trim() ? title + tag : tag.trim());
+
 /** Role mailboxes are never a person the user knows: a thread with "info@" or "support@" names no one in the
  *  roster — the address's local part is all the item carries, and reading it as a name only crowds a real
  *  contact past the line's cap. */
@@ -458,8 +498,8 @@ export function renderPacket(
   const compacting = options.focus !== undefined;
   const bareCost = items.map((item) => {
     if (!compacting) return 0;
-    const whom = counterpartyOf(item.meta, partyIdentity, options.names);
-    const named = safeLine(item.title) + (whom ? ` (with ${whom})` : "");
+    // The reserve holds the bare line without its date: a date never costs another item its line.
+    const named = titled(safeLine(item.title), tagOf(item, partyIdentity, options.names, false));
     return utf8Length(`- [${item.sourceId}] ${named}`) + 1;
   });
   // Suffix sums: reserve[k] is what items after k need for their bare lines.
@@ -479,9 +519,13 @@ export function renderPacket(
       // The lab's dump reads the item as compacted even here: the bare line is what the frame shows, and the
       // dump's business is what compaction would have said (`onParts`, D1931).
       if (options.onParts) sayOf?.(item);
-      const whom = counterpartyOf(item.meta, partyIdentity, options.names);
-      const named = truncateUtf8(safeLine(item.title), 80) + (whom ? ` (with ${whom})` : "");
-      const bare = `- [${item.sourceId}] ${named}`;
+      const short = truncateUtf8(safeLine(item.title), 80);
+      const dated = `- [${item.sourceId}] ${titled(short, tagOf(item, partyIdentity, options.names))}`;
+      // The date rides the bare line only where it still fits the room the reserve left.
+      const bare =
+        utf8Length(dated) + 1 <= room
+          ? dated
+          : `- [${item.sourceId}] ${titled(short, tagOf(item, partyIdentity, options.names, false))}`;
       lines.push(bare);
       bytes += utf8Length(bare) + 1;
       continue;
@@ -494,8 +538,7 @@ export function renderPacket(
     const said = note ? `${READER_TAG}${safeLine(note).replace(/\|/g, "/")} | ` : "";
     // One item, one line (D11, D221): `safeLine` removes every kind of line break, control and bidi character, so
     // source text cannot forge another item's `- [source]` line inside the envelope.
-    const withWhom = counterpartyOf(item.meta, partyIdentity, options.names);
-    const named = safeLine(item.title) + (withWhom ? ` (with ${withWhom})` : "");
+    const named = titled(safeLine(item.title), tagOf(item, partyIdentity, options.names));
     const title = said + (named ? `${named}: ` : "");
     // Collapse whitespace only in a prefix that can fill the room (a char is at least one byte once collapsed), not
     // across an 8 KB item that is then cut to a few hundred bytes (9% of end-to-end CPU; pipeline.bench.ts).
@@ -528,7 +571,9 @@ export function renderPacket(
       const comparable = (value: string) => value.normalize("NFKC").toLowerCase().replace(/"/g, "'");
       const repeated =
         comparable(excerpt).startsWith(comparable(fact)) || comparable(fact).startsWith(comparable(excerpt));
-      const origin = truncateUtf8(named, 60) + (excerpt && !repeated ? `; ${truncateUtf8(excerpt, 120)}` : "");
+      // Inside the fact's own parentheses the line's tag reads flat: "(from: Title, by Dana, 2026-10-27)".
+      const flat = named.replace(/ \(([^()]*)\)$/, ", $1");
+      const origin = truncateUtf8(flat, 60) + (excerpt && !repeated ? `; ${truncateUtf8(excerpt, 120)}` : "");
       const start = `- [${item.sourceId}] "${fact}"`;
       const originRoom = room - utf8Length(start) - utf8Length(suffix) - 10;
       if (originRoom < 12) fact = undefined;

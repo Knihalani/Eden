@@ -33,6 +33,7 @@ export interface Row {
   wording: Wording;
   cited: number;
   shown: number;
+  answered: number;
   citations: number;
   ms: number;
 }
@@ -129,7 +130,7 @@ const pct = (x: number) => (Number.isNaN(x) ? "  –  " : `${(100 * x).toFixed(1
 const ci = (c: ReturnType<typeof meanCi>) => `${pct(c.mean)} [${pct(c.lo)}, ${pct(c.hi)}] n=${c.n}`;
 
 /** Per question: mean over wordings, and worst over wordings. */
-function perQuestion(rows: Row[], field: "cited" | "shown") {
+function perQuestion(rows: Row[], field: "cited" | "shown" | "answered") {
   const by = new Map<string, Row[]>();
   for (const r of rows) {
     const k = `${r.corpus}#${r.question}`;
@@ -147,9 +148,11 @@ export function report(rows: Row[]): string {
   const line = (label: string, rs: Row[]) => {
     const pc = perQuestion(rs, "cited");
     const ps = perQuestion(rs, "shown");
+    const pa = perQuestion(rs, "answered");
     out.push(
       `${label.padEnd(44)} cited ${ci(meanCi(pc.map((q) => q.mean)))}  worst ${pct(meanCi(pc.map((q) => q.worst)).mean)}` +
-        `   shown ${pct(meanCi(ps.map((q) => q.mean)).mean)}  worst ${pct(meanCi(ps.map((q) => q.worst)).mean)}`,
+        `   shown ${pct(meanCi(ps.map((q) => q.mean)).mean)}  worst ${pct(meanCi(ps.map((q) => q.worst)).mean)}` +
+        `   answered ${pct(meanCi(pa.map((q) => q.mean)).mean)}  worst ${pct(meanCi(pa.map((q) => q.worst)).mean)}`,
     );
   };
   const group = (title: string, key: (r: Row) => string) => {

@@ -133,3 +133,20 @@ describe("gen harness and scorer", () => {
     expect(meanCi(xs)).toEqual(a);
   });
 });
+
+describe("gen answered score", () => {
+  test("a when-answer's day is found in any common form, a who-answer's name by its words", async () => {
+    const { dayOf, namesDay, namesWho } = await import("./score");
+    const day = dayOf("Thursday, January 3, 2002 at 8:30")!;
+    expect(day).toEqual({ y: 2002, m: 1, d: 3 });
+    expect(namesDay("Meeting (with Lee, 2002-01-03): …", day)).toBe(true);
+    expect(namesDay("on Jan 3, 2002 we met", day)).toBe(true);
+    expect(namesDay("on 3 January 2002", day)).toBe(true);
+    expect(namesDay("on 1/3/02", day)).toBe(true);
+    expect(namesDay("on 2002-01-13", day)).toBe(false);
+    expect(dayOf("30 May 2020")).toEqual({ y: 2020, m: 5, d: 30 });
+    expect(namesWho("Post (by Marcin Nabiałek, 2019-03-02)", "Marcin Nabiałek")).toBe(true);
+    expect(namesWho("Post (by Marcin, 2019-03-02)", "Marcin Nabiałek (the asker)")).toBe(true);
+    expect(namesWho("Post by Martin", "Marcin Nabiałek")).toBe(false);
+  });
+});

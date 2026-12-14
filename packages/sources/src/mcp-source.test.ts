@@ -3,7 +3,15 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SourceFanout } from "./guarded";
-import { ArgumentMappingError, McpSource, ReadOnlyViolation, structureOf, toItems } from "./mcp-source";
+import {
+  ArgumentMappingError,
+  epochOf,
+  McpSource,
+  ReadOnlyViolation,
+  structureOf,
+  timeOf,
+  toItems,
+} from "./mcp-source";
 import { FetchErrorResult } from "./source";
 import { StaticSource } from "./static-source";
 
@@ -317,7 +325,12 @@ describe("people and start times kept as structure (D44)", () => {
         ],
         organizer: { email: "dana@danalee.example" },
       }),
-    ).toEqual({ people: "Dana Lee <dana@danalee.example>; dana@danalee.example", start: "2026-11-05T16:00:00+01:00" });
+    ).toEqual({
+      people: "Dana Lee <dana@danalee.example>; dana@danalee.example",
+      start: "2026-11-05T16:00:00+01:00",
+      // A row naming no writer was written by its organizer (D2352).
+      from: "dana@danalee.example",
+    });
     expect(
       structureOf({ subject: "Re: plans", sender: "sam@globex.example", toRecipients: ["robin@example.com"] }),
     ).toEqual({
@@ -511,5 +524,56 @@ describe("a row's ref from its identifying content", () => {
     // And a different row still differs.
     const c = toItems("s", text({ title: "Standup", body: "moved to 11", attendees: 3 }), 10);
     expect(c[0]!.ref).not.toBe(a[0]!.ref);
+  });
+});
+
+describe("an unfamiliar server's time and writer, by the shape APIs name them (D2352)", () => {
+  test("a row's change time is read from any timestamp-shaped key, change before creation, never a start or due", () => {
+    const iso = "2021-09-22T07:00:44Z";
+    // GitHub: ISO strings, updated preferred over created.
+    expect(timeOf({ created_at: "2021-01-01T00:00:00Z", updated_at: iso })).toBe(Date.parse(iso));
+    // Stack Exchange: epoch seconds; the last activity is the change.
+    expect(timeOf({ creation_date: 1_632_294_044, last_activity_date: 1_632_299_000 })).toBe(1_632_299_000_000);
+    // Slack: a string of seconds with a fraction.
+    expect(timeOf({ text: "hi", ts: "1632294044.000200" })).toBe(1_632_294_044_000);
+    // Mail: an RFC 2822 date.
+    expect(timeOf({ subject: "x", date: "Wed, 30 Jan 2002 14:26:13 -0800" })).toBe(Date.parse("2002-01-30T22:26:13Z"));
+    // Epoch milliseconds, camelCase.
+    expect(timeOf({ createdAt: 1_632_299_127_000 })).toBe(1_632_299_127_000);
+    // Not when it was written: an event's start, a due date, a deadline.
+    expect(timeOf({ start_time: iso, due_date: iso, deadline_at: iso })).toBeUndefined();
+    // Not a time: a count, an id, a word.
+    expect(timeOf({ comments_count: 12, id: 1_003_999_469, date: "tomorrow" })).toBeUndefined();
+    expect(epochOf(42)).toBeUndefined();
+    expect(epochOf("2150-01-01")).toBeUndefined();
+  });
+
+  test("person objects name their person under display_name, login or username, and trackers' writer keys are the writer", () => {
+    // A forum post's owner is its writer when nothing else names one.
+    expect(structureOf({ title: "q", owner: { display_name: "Robin Wood", user_id: 7 } })).toEqual({
+      people: "Robin Wood",
+      from: "Robin Wood",
+    });
+    expect(
+      structureOf({ title: "Bug", user: { login: "albertvillanova", id: 8 }, assignees: [{ login: "lhoestq" }] }),
+    ).toEqual({ people: "albertvillanova; lhoestq", from: "albertvillanova" });
+    // An opaque platform id names nobody.
+    expect(structureOf({ text: "hi", user: "U012AB3CD" })).toBeUndefined();
+  });
+
+  test("an unfamiliar server's rows reach the engine with their time and writer", () => {
+    const items = toItems(
+      "gh",
+      [
+        {
+          type: "text",
+          text: JSON.stringify([
+            { id: 1, title: "Bug", body: "it breaks", user: { login: "dana" }, updated_at: "2021-09-22T07:00:44Z" },
+          ]),
+        },
+      ],
+      10,
+    );
+    expect(items[0]).toMatchObject({ updatedAt: Date.parse("2021-09-22T07:00:44Z"), meta: { from: "dana" } });
   });
 });

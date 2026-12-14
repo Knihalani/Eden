@@ -95,3 +95,22 @@ bun run gen:bench --split all --serve mcp --out mcp-all
 bun run gen:bench --split all --config '{"contactLane":false}' --out minus-contactLane   # and the other arms
 bun packages/sim/src/gen/compare.ts baseline-all search-all mcp-all minus-contactLane
 ```
+
+## Follow-up: time and writer for every source (D2352)
+
+The first change measured against this baseline. `McpSource` reads a row's time and writer by the shape APIs name them
+(timestamp-shaped keys, person objects under `display_name`/`login`/`username`, writer keys, and `creator`/`owner`/
+`organizer` when nothing else names one), and every packet line carries `(with X, date)` for an addressed item or
+`(by W, date)` for an unaddressed one. The scorer gained `answered`: a who-question's name or a when-question's date
+in the answer text in any common form, else the evidence span (score.ts). Paired against main with that scorer:
+
+|             | answered            | cited |
+| ----------- | ------------------- | ----- |
+| dev forum   | +11.3 [0.0, +25.0]  | 0.0   |
+| dev mail    | +0.3                | 0.0   |
+| test forum  | +6.9 [+0.6, +14.4]  | +0.6  |
+| test issues | +13.8 [+3.1, +27.5] | +3.8  |
+| test mail   | +0.6                | 0.0   |
+
+Totals after: dev cited 55.0, answered 43.0; test cited 50.1, answered 41.3. The gains are on two source kinds and no
+locked-test score fell, so it meets D2350's rule.

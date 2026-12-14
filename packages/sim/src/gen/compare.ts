@@ -10,7 +10,7 @@ import { genDir } from "./corpus";
 import type { Row } from "./run";
 import { meanCi } from "./score";
 
-type Field = "cited" | "shown";
+type Field = "cited" | "shown" | "answered";
 
 function perQuestion(
   rows: Row[],
@@ -26,6 +26,7 @@ function perQuestion(
       mean: {
         cited: rs.reduce((a, r) => a + r.cited, 0) / rs.length,
         shown: rs.reduce((a, r) => a + r.shown, 0) / rs.length,
+        answered: rs.reduce((a, r) => a + (r.answered ?? r.shown), 0) / rs.length,
       },
       worst: Math.min(...rs.map((r) => r.cited)),
     });
@@ -57,7 +58,7 @@ if (import.meta.main) {
       const d = (f: (x: NonNullable<ReturnType<typeof base.get>>) => number) =>
         meanCi(keys.map((k) => f(other.get(k)!) - f(base.get(k)!)));
       console.log(
-        `  ${g.padEnd(22)} cited ${fmt(d((x) => x.mean.cited))}  shown ${fmt(d((x) => x.mean.shown))}  worst ${fmt(d((x) => x.worst))}  n=${keys.length}`,
+        `  ${g.padEnd(22)} cited ${fmt(d((x) => x.mean.cited))}  shown ${fmt(d((x) => x.mean.shown))}  answered ${fmt(d((x) => x.mean.answered))}  worst ${fmt(d((x) => x.worst))}  n=${keys.length}`,
       );
     }
   }
