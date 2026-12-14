@@ -799,15 +799,19 @@ function recipientParts(value: string, delimiter = RECIPIENT_PART_DELIMITER): st
     .filter(Boolean);
 }
 
+/** An unquoted comma display before an angle address, quoted so the address parser keeps it whole. */
+function quoteCommaDisplay(part: string): string {
+  const angleAt = part.indexOf("<");
+  if (angleAt <= 0) return part;
+  const display = part.slice(0, angleAt).trim();
+  if (!display.includes(",") || display.includes('"')) return part;
+  return `"${display}" ${part.slice(angleAt)}`;
+}
+
 /** The recipients of one entry; a clipped or empty entry is none. */
-function recipientsOfPart(part: string, clippedTail: boolean, commasInDisplay = false): AddressingRecipient[] {
+function recipientsOfPart(part: string, clippedTail: boolean): AddressingRecipient[] {
   // A header clipped inside an angle address is no recipient at all.
   if ((part.match(/</g)?.length ?? 0) > (part.match(/>/g)?.length ?? 0)) return [];
-  if (commasInDisplay) {
-    const angleAt = part.indexOf("<");
-    const display = angleAt > 0 ? part.slice(0, angleAt).trim() : "";
-    if (display.includes(",") && !display.includes('"')) part = `"${display}" ${part.slice(angleAt)}`;
-  }
   const pairs = addressPairs(part);
   if (pairs.length > 0) return pairs;
   if (clippedTail) return [];
@@ -849,6 +853,16 @@ function recipientKey(display: string, email: string): string {
   return email ? `@${email.toLowerCase()}` : recipientDisplay(display).toLowerCase();
 }
 
+/** Keeps the copy of one recipient with the most display name; a bare-address duplicate never replaces it. */
+function rememberRecipient(byKey: Map<string, AddressingRecipient>, recipient: AddressingRecipient): void {
+  const key = recipientKey(recipient.display, recipient.email);
+  if (!key) return;
+  const existing = byKey.get(key);
+  if (!existing || recipientDisplay(recipient.display).length > recipientDisplay(existing.display).length) {
+    byKey.set(key, recipient);
+  }
+}
+
 /** The field's recipients once each, the copy with a display name standing for a bare-address duplicate. */
 function recipientsOfField(value: string, people = false): AddressingRecipient[] {
   // Sources join a gathering's entries by semicolon. When one is present a comma is the unquoted display name's
@@ -861,14 +875,8 @@ function recipientsOfField(value: string, people = false): AddressingRecipient[]
     // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
     // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
     const clippedTail = value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
-    for (const recipient of recipientsOfPart(part, clippedTail, semicolonJoined)) {
-      const key = recipientKey(recipient.display, recipient.email);
-      if (!key) continue;
-      const existing = byKey.get(key);
-      if (!existing || recipientDisplay(recipient.display).length > recipientDisplay(existing.display).length) {
-        byKey.set(key, recipient);
-      }
-    }
+    const entry = semicolonJoined ? quoteCommaDisplay(part) : part;
+    for (const recipient of recipientsOfPart(entry, clippedTail)) rememberRecipient(byKey, recipient);
   }
   return [...byKey.values()];
 }
