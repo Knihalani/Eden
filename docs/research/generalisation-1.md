@@ -169,3 +169,18 @@ Nine lanes found on one mailbox now have a switch each. Each turned off, paired 
 
 With `timedSynthesis` and `contactLane` (D2351), that is ten lanes inert on blind questions and one that costs. The
 costly one stays on because the eval's synthetic `people-and-days` turn needs it; see D2355 for the fixes tried.
+
+## The optional dense lane (D2356)
+
+`gen:bench --embed URL,MODEL` wires the embedder eden-local uses when `EDEN_EMBED_MODEL` is set. Two small CPU models
+(bge-small, bge-base) against `clock-all` on dev:
+
+|                         | bge-small           | bge-base            |
+| ----------------------- | ------------------- | ------------------- |
+| mail answered           | +10.3 [+4.1, +16.9] | +9.4 [+2.8, +16.3]  |
+| mail worst wording      | +16.3 [+5.0, +27.5] | +16.3 [+5.0, +28.7] |
+| forum cited             | −11.3               | −12.5               |
+| indirect wording, cited | 30 → 42             | 30 → 44             |
+
+The forum's loss is on posts outside the dense window (the newest 2,000): older than the copy they fall from 50 to
+17–19 cited, while those inside it rise from 47 to 62.

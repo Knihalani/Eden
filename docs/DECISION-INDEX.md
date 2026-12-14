@@ -133,6 +133,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2353 | 2026-12-14 | Adopted: an ask's answer gives its spare room to the best-ranked items (`askSpare`, on), and a writer named without an address is named. | adopted |
 | D2354 | 2026-12-14 | Lab: the generalisation harness spaces questions a simulated minute apart, and its baseline is re-read. | lab |
 | D2355 | 2026-12-14 | Finding: nine hard-wired question-shape lanes get a switch each (default on, no behaviour change), and on blind questions eight are inert… | finding |
+| D2356 | 2026-12-14 | Finding: eden-local's optional dense lane closes much of the indirect-wording gap on mail, and on a source larger than its window it… | finding |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
