@@ -237,8 +237,9 @@ if (import.meta.main) {
   const serve = values.serve === "mcp" ? "mcp" : "default";
   const config = values.config ? (JSON.parse(values.config) as Record<string, unknown>) : undefined;
   const [baseUrl, model] = (values.embed ?? "").split(",");
-  // `--embed static:DIR` reads a model2vec directory in process (D2361); `--embed URL,MODEL` an endpoint.
-  const staticEmbed = values.embed?.startsWith("static:") ? values.embed.slice("static:".length) : undefined;
+  // `--embed static:DIR` reads a model2vec directory in process (D2361), `--embed onnx:DIR` an ONNX sentence encoder
+  // in process (D2364); `--embed URL,MODEL` an endpoint.
+  const staticEmbed = /^(static|onnx):/.test(values.embed ?? "") ? values.embed : undefined;
   const embed = !staticEmbed && baseUrl && model ? { baseUrl, model } : undefined;
   const denseWindow = values["dense-window"] ? Number(values["dense-window"]) : undefined;
   const splits = SPLITS.filter((s) => values.split === "all" || s.name === values.split);

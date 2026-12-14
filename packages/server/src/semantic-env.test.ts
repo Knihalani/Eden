@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Embedder, LocalEmbedderOptions, LocalModelOptions, Model } from "@eden/llm";
 import { modelRolesFromEnv } from "./models";
 
@@ -88,5 +91,29 @@ describe("embedding endpoint configuration", () => {
     ]) {
       expect(() => modelRolesFromEnv(env, undefined, local, embedder([]))).toThrow(/must be http or https/);
     }
+  });
+
+  test("an in-process ONNX encoder needs no endpoint, and is never set beside an endpoint's model (D2364)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eden-onnx-env-"));
+    const bert = { type: "WordPiece", unk_token: "[UNK]", vocab: { "[UNK]": 0, "[CLS]": 1, "[SEP]": 2 } };
+    writeFileSync(
+      join(dir, "tokenizer.json"),
+      JSON.stringify({ pre_tokenizer: { type: "BertPreTokenizer" }, model: bert }),
+    );
+    writeFileSync(join(dir, "model.onnx"), "");
+    const roles = modelRolesFromEnv({ EDEN_EMBED_ONNX: dir }, undefined, local, embedder([]));
+    expect(roles.semantic?.id.startsWith("onnx:")).toBe(true);
+    expect(roles.reader).toBeNull();
+    expect(() =>
+      modelRolesFromEnv(
+        { EDEN_EMBED_ONNX: dir, EDEN_EMBED_BASE_URL: "http://embed.local/v1", EDEN_EMBED_MODEL: "e" },
+        undefined,
+        local,
+        embedder([]),
+      ),
+    ).toThrow("not both");
+    expect(() =>
+      modelRolesFromEnv({ EDEN_EMBED_ONNX: join(dir, "missing") }, undefined, local, embedder([])),
+    ).toThrow();
   });
 });

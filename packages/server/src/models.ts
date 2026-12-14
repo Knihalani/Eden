@@ -45,6 +45,7 @@
 import { escapeRegExp } from "@eden/primitives";
 import {
   LocalEmbedder,
+  OnnxEmbedder,
   LocalModel,
   OpenRouterModel,
   RateHold,
@@ -136,8 +137,10 @@ export function modelRolesFromEnv(
   if (env.EDEN_EMBED_BASE_URL !== undefined && !embedModel) {
     throw new Error("EDEN_EMBED_BASE_URL needs EDEN_EMBED_MODEL to name the embedding model the endpoint serves");
   }
+  const onnx = onnxEmbedderOf(env);
   const embedderFor = (fallbackKey?: string) =>
-    embedModel
+    onnx ??
+    (embedModel
       ? makeEmbedder({
           baseUrl: embedBase!,
           model: embedModel,
@@ -145,10 +148,10 @@ export function modelRolesFromEnv(
           apiKey: env.EDEN_EMBED_API_KEY ?? (embedBase === baseUrl ? fallbackKey : undefined),
           timeoutMs: modelTimeout(env.EDEN_EMBED_TIMEOUT_MS ?? env.EDEN_MODEL_TIMEOUT_MS),
         })
-      : null;
+      : null);
   if (env.EDEN_EMBED_BASE_URL !== undefined && env.EDEN_EMBED_BASE_URL !== "")
     httpUrl(env.EDEN_EMBED_BASE_URL, "EDEN_EMBED_BASE_URL");
-  if ((baseUrl === undefined || baseUrl === "") && !env.OPENROUTER_API_KEY && embedBase && embedModel) {
+  if ((baseUrl === undefined || baseUrl === "") && !env.OPENROUTER_API_KEY && ((embedBase && embedModel) || onnx)) {
     return allowRoles(
       {
         semantic: embedderFor(),
@@ -236,6 +239,18 @@ export function modelRolesFromEnv(
     },
     env.EDEN_MODEL_ROLES,
   );
+}
+
+/**
+ * `EDEN_EMBED_ONNX` (D2364): a sentence encoder's ONNX export run in process — no endpoint, no network. ONNX Runtime
+ * is the host's own install (`onnxruntime-node`, or the module `EDEN_ORT_MODULE` names), loaded at the first embed;
+ * a directory without the export stops the start here. Exclusive with an endpoint's `EDEN_EMBED_MODEL`.
+ */
+function onnxEmbedderOf(env: Record<string, string | undefined>): Embedder | null {
+  const dir = env.EDEN_EMBED_ONNX;
+  if (!dir) return null;
+  if (env.EDEN_EMBED_MODEL) throw new Error("set EDEN_EMBED_ONNX or EDEN_EMBED_MODEL, not both");
+  return new OnnxEmbedder({ dir, ...(env.EDEN_ORT_MODULE ? { runtime: env.EDEN_ORT_MODULE } : {}) });
 }
 
 /**

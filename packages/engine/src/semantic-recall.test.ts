@@ -56,7 +56,8 @@ function semanticPartner(
     ...(dumps ? { onCandidates: (dump: CandidateDump) => dumps.push(dump) } : {}),
     ...(o.now ? { now: o.now } : {}),
     ...(o.checker ? { checker: o.checker } : {}),
-    config: { semanticRecall: true, ...o.config },
+    // The band's cosine admission is this suite's subject: fusion (D2364, the default) reads ranks instead.
+    config: { semanticRecall: true, denseFusion: 0, ...o.config },
   });
 }
 
@@ -82,6 +83,34 @@ describe("semantic recall", () => {
     const hit = dump?.candidates.find((c) => c.id === item.id);
     expect(hit?.facts.semantic).toBeGreaterThan(0.9);
     expect(hit?.facts.matched).toBe(0);
+  });
+
+  test("fusion (D2364): a no-shared-term item the encoder ranks first is cited beside the lexical hits", async () => {
+    const cache = new ItemCache();
+    const warning: ContextItem = {
+      id: "mail:warning",
+      sourceId: "mail",
+      ref: "warning",
+      title: "Vendor incident",
+      text: "Vendor mailbox compromised; do not share launch materials externally.",
+    };
+    const lexical: ContextItem = {
+      id: "mail:plan",
+      sourceId: "mail",
+      ref: "plan",
+      title: "Atlas expansion plan",
+      text: "The Atlas expansion is planned for next week.",
+    };
+    cache.put(scope, [warning, lexical], Date.now());
+    const embedder = new MapEmbedder([
+      ["Vendor", [1, 0]],
+      ["release", [1, 0]],
+    ]);
+    const p = semanticPartner(cache, embedder, { config: { denseFusion: 60 } });
+    const res = await p.ask({ ...scope, question: "Can we release the Atlas expansion next week?" });
+    const ids = res.citations.map((c) => c.itemId);
+    expect(ids).toContain("mail:warning");
+    expect(ids).toContain("mail:plan");
   });
 
   test("rank-relative admission seats a leading hit below the absolute threshold and cuts the noise tail", async () => {

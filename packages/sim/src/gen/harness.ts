@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ContextPartner, ItemCache, SemanticIndex } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { Budget, LocalEmbedder, StaticEmbedder, type Embedder } from "@eden/llm";
+import { Budget, LocalEmbedder, OnnxEmbedder, StaticEmbedder, type Embedder } from "@eden/llm";
 import type { AskResponse, ContextItem, Scope } from "@eden/protocol";
 import { McpSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
 import type { Corpus, CorpusSource, SourceKind } from "./corpus";
@@ -201,7 +201,13 @@ function embedderOf(options: {
   embed?: { baseUrl: string; model: string };
   staticEmbed?: string;
 }): Embedder | undefined {
-  if (options.staticEmbed) return new StaticEmbedder({ dir: options.staticEmbed });
+  // `onnx:DIR` loads ONNX Runtime from `EDEN_ORT_MODULE` when set (the lab installs it outside the repo).
+  if (options.staticEmbed?.startsWith("onnx:"))
+    return new OnnxEmbedder({
+      dir: options.staticEmbed.slice("onnx:".length),
+      ...(process.env.EDEN_ORT_MODULE ? { runtime: process.env.EDEN_ORT_MODULE } : {}),
+    });
+  if (options.staticEmbed) return new StaticEmbedder({ dir: options.staticEmbed.replace(/^static:/, "") });
   return options.embed ? new LocalEmbedder(options.embed) : undefined;
 }
 

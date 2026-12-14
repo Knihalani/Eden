@@ -446,6 +446,9 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const semantic: SemanticIndex | undefined =
     models.semantic && config.semanticRecall
       ? new SemanticIndex(models.semantic, {
+          // The window covers the copy (D2364): an item the sync holds past it is out of dense reach, and the
+          // benchmark measured fusion over the whole copy (D2356 found the losses all outside the window).
+          maxItemsPerUser: Math.max(2_000, config.syncMaxItems),
           // An item provenancing an active memory fact is fact-bearing: noise never evicts its dense
           // lane while an unpinned entry remains (measured at XL scale: the window cap binds past
           // 2,000 items, and recency alone cannot tell a fact from a broadcast). Cleared or superseded

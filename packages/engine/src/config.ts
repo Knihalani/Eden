@@ -870,9 +870,10 @@ export interface EngineConfig {
    */
   dayYearFloor: boolean;
   /**
-   * Lab (D2361): the explicit ask merges its lexical order with the dense lane's by reciprocal rank (this is the
-   * fusion's k), cosine kept out of the lexical score. 0 in the default: dense hits within the leader's cosine band
-   * lead the pool, and cosine competes inside the score.
+   * The explicit ask merges its lexical order with the dense lane's by reciprocal rank (this is the fusion's k),
+   * cosine kept out of the lexical score (D2361). 60 in the default since D2364: with a transformer encoder the band
+   * it replaces (dense hits within the leader's cosine band lead the pool) cited less than no dense lane at all, and
+   * fusion more on every source kind. 0 restores the band. Nothing changes where no embedder is configured.
    */
   denseFusion: number;
   /**
@@ -1413,7 +1414,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   askExpand: false,
   askLexBlend: 0.5,
   dayYearFloor: false,
-  denseFusion: 0,
+  denseFusion: 60,
   entityLead: false,
   staleSibling: false,
   groundedLead: false,
