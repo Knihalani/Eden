@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:lenhart-m",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:1094ed1f5a66602b"
+   ],
+   "evidence": [
+    "the amount of US$16,000, the amount of which Lisa Feisst will invoice"
+   ],
+   "answer": "US$16,000",
+   "wordings": {
+    "question": "How much in liquidated damages did Alberta Energy assess me for the gas that didn't flow on May 11?",
+    "imperative": "Tell me the penalty amount Alberta Energy charged for the missed firm volumes.",
+    "terse": "aec liquidated damges amount",
+    "indirect": "The Wildgoose people are billing us for a firm sale we didn't perform. How big is the hit?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "who",
+   "gold": [
+    "gmail:1094ed1f5a66602b"
+   ],
+   "evidence": [
+    "From: Derek Aberle <derekaberle@aec.ca>"
+   ],
+   "answer": "Derek Aberle (Alberta Energy Company)",
+   "wordings": {
+    "question": "Who at Alberta Energy sent me the notice about penalties for non-performance?",
+    "imperative": "Find who wrote to me about the liquidated damages for the May 11 gas day.",
+    "terse": "who sent penalty notce alberta",
+    "indirect": "I want to smooth things over with the Canadian counterparty that complained about the gas that didn't flow. Who should I call?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:4e9d97db7daef7f7"
+   ],
+   "evidence": [
+    "Path: Kingsgate to Malin"
+   ],
+   "answer": "Kingsgate to Malin",
+   "wordings": {
+    "question": "What pipeline path was PG&E capacity parcel 8867 on?",
+    "imperative": "Tell me the path for the released capacity parcel 8867.",
+    "terse": "parcel 8867 pth",
+    "indirect": "We released some PG&E Gas Transmission capacity starting in December. Between which points did it run?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "who",
+   "gold": [
+    "gmail:4e9d97db7daef7f7"
+   ],
+   "evidence": [
+    "The prearranged replacement shipper is: Canadian Natural Resources Limited"
+   ],
+   "answer": "Canadian Natural Resources Limited",
+   "wordings": {
+    "question": "Who was the prearranged replacement shipper on the Kingsgate to Malin capacity release?",
+    "imperative": "Find the prearranged replacement shipper for parcel 8867.",
+    "terse": "replacment shipper parcel 8867",
+    "indirect": "Someone was lined up in advance to take the capacity we released on PG&E. Which company was it?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:b7dce41bfbac2f53"
+   ],
+   "evidence": [
+    "i have a room reserved.  it is $160/night."
+   ],
+   "answer": "$160 per night (about $40 each if split)",
+   "wordings": {
+    "question": "How much per night was the hotel room I reserved for the wedding?",
+    "imperative": "Tell me the nightly rate on the room I booked for the wedding trip.",
+    "terse": "wedding hotel rom rate",
+    "indirect": "Peder is asking how much he needs to bring for the beach wedding. What does the room cost?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "when",
+   "gold": [
+    "gmail:b7dce41bfbac2f53"
+   ],
+   "evidence": [
+    "i think it is around jan 12th."
+   ],
+   "answer": "Around January 12th (room Thursday to Saturday)",
+   "wordings": {
+    "question": "When did I tell Peder the wedding was?",
+    "imperative": "Find the date I gave Peder for the wedding.",
+    "terse": "wedding dat for peder",
+    "indirect": "I'm trying to plan time off around the South Beach wedding. When is it?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "when",
+   "gold": [
+    "gmail:d2cbf671130a9e54"
+   ],
+   "evidence": [
+    "i booked my flight home on june 30th"
+   ],
+   "answer": "June 30th (returning to Houston on the 7th)",
+   "wordings": {
+    "question": "What day did I book my flight home for the summer visit?",
+    "imperative": "Tell me the date of my flight home that I told the family about.",
+    "terse": "flight hom date june",
+    "indirect": "The family is stocking the fridge with food and beer for my visit. When am I flying in?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "lookup",
+   "gold": [
+    "gmail:d2cbf671130a9e54"
+   ],
+   "evidence": [
+    "I now shoot a 2 handicap."
+   ],
+   "answer": "A 2 handicap",
+   "wordings": {
+    "question": "What golf handicap did Tom say he shoots now?",
+    "imperative": "Tell me the handicap Tom bragged about.",
+    "terse": "toms golf handicp",
+    "indirect": "I'm about to play golf with Tom when I'm home. What did he claim he's shooting these days?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "when",
+   "gold": [
+    "gmail:e0e22cdcee1e0f2d"
+   ],
+   "evidence": [
+    "either the weekend of the 14th of april or the 21st"
+   ],
+   "answer": "Weekend of April 14th or April 21st",
+   "wordings": {
+    "question": "Which weekends did I say I could go to Vegas?",
+    "imperative": "Tell me the weekends I offered for the Vegas trip.",
+    "terse": "vegas weekend optins",
+    "indirect": "The family wants to pick dates for a desert getaway. Which weekends did I say worked for me?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "when",
+   "gold": [
+    "gmail:79785f0c24c0a4d7"
+   ],
+   "evidence": [
+    "Skiing-Jan 10 - 14"
+   ],
+   "answer": "January 10-14",
+   "wordings": {
+    "question": "What were the dates of Ross's ski trip?",
+    "imperative": "Find the dates for the ski trip Ross was organizing.",
+    "terse": "ski trp dates ross",
+    "indirect": "A bunch of the Louisiana crowd was planning to hit the slopes after New Year's. When was that?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:79785f0c24c0a4d7"
+   ],
+   "evidence": [
+    "From: <ross_berthelot@bankone.com>"
+   ],
+   "answer": "Ross Berthelot",
+   "wordings": {
+    "question": "Who was organizing the January ski trip and asking who else wanted in?",
+    "imperative": "Tell me who sent the invitation for the January ski trip.",
+    "terse": "who organizng ski trip",
+    "indirect": "I need to tell someone whether I'm in for the mountain trip with the four ski areas. Who's running it?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:787b111777cae9ff"
+   ],
+   "evidence": [
+    "Allright fellas here's the gameplan . . . I'll drive"
+   ],
+   "answer": "Kevin Boone",
+   "wordings": {
+    "question": "Who offered to drive us to the LSU game?",
+    "imperative": "Find who said he'd drive to Baton Rouge for the game.",
+    "terse": "who drivng to lsu game",
+    "indirect": "We're road-tripping to see the Tigers this weekend. Which of the guys is behind the wheel?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "when",
+   "gold": [
+    "gmail:787b111777cae9ff"
+   ],
+   "evidence": [
+    "I'll drive . . . leave at 8am"
+   ],
+   "answer": "8am Saturday morning (Oct 27)",
+   "wordings": {
+    "question": "What time were we leaving for the LSU game?",
+    "imperative": "Tell me the departure time for the Baton Rouge trip.",
+    "terse": "lsu trip leave tme",
+    "indirect": "I need to set an alarm for the football road trip. When are we heading out?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "lookup",
+   "gold": [
+    "gmail:3e2431b136b1c1b1"
+   ],
+   "evidence": [
+    "COLORADO VS TEXAS (BIG 12 CHAMPIONSHIP) (8:00 pm ET) COLORADO +8.5"
+   ],
+   "answer": "Colorado +8.5",
+   "wordings": {
+    "question": "What was the line on Colorado versus Texas in the Vegas picks I was sent?",
+    "imperative": "Tell me the spread on Colorado in the Big 12 title game from those Vegas lines.",
+    "terse": "colorado texas sprd",
+    "indirect": "I want to bet on the conference championship game; what points was Colorado getting?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "who",
+   "gold": [
+    "gmail:5d202cb7aea4afea"
+   ],
+   "evidence": [
+    "Eric Fischesser <ericf@apbenergy.com>"
+   ],
+   "answer": "Eric Fischesser",
+   "wordings": {
+    "question": "Who sent me the stealth bomber link that I passed on to Jason Wolfe?",
+    "imperative": "Find who forwarded me the stealth bomber video.",
+    "terse": "who sent stealth bombr link",
+    "indirect": "That jet sound clip I shared with Jason came from someone outside Enron. Who?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "who",
+   "gold": [
+    "gmail:45a83e8cda7d9322"
+   ],
+   "evidence": [
+    "I definitely could use a drink, actually a couple would probably do better."
+   ],
+   "answer": "Lisa Gillette",
+   "wordings": {
+    "question": "Who said she could use a couple of drinks at the Friday happy hour?",
+    "imperative": "Tell me who was most eager for drinks in the happy hour thread.",
+    "terse": "who wanted drnks happy hour",
+    "indirect": "Trying to remember who on the after-work email chain sounded like she needed a night out. Who was it?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "who",
+   "gold": [
+    "gmail:093256749e9b0126"
+   ],
+   "evidence": [
+    "To: Chad Landry <chad.landry@enron.com>"
+   ],
+   "answer": "Chad Landry",
+   "wordings": {
+    "question": "Who did I tell I wasn't adding unnecessary charges to their phone bill?",
+    "imperative": "Find who I was arguing with about the phone bill tally.",
+    "terse": "phone bil dispute with who",
+    "indirect": "A roommate thought I was padding the shared phone charges. Who was that?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "lookup",
+   "gold": [
+    "gmail:42be7fdd37aaed8b"
+   ],
+   "evidence": [
+    "grasshopper if you want.  we need to check that joint out."
+   ],
+   "answer": "The Grasshopper",
+   "wordings": {
+    "question": "Where did I tell Luis I'd meet the guys after my dinner?",
+    "imperative": "Tell me the bar I suggested meeting Luis and the guys at.",
+    "terse": "where meet luis aftr dinner",
+    "indirect": "I had a dinner that night but wanted to catch up with the group later. Which place did I pick?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "lookup",
+   "gold": [
+    "gmail:97ff8e874d4c8e26"
+   ],
+   "evidence": [
+    "i was thinking el tiempo to drink some ritas."
+   ],
+   "answer": "El Tiempo",
+   "wordings": {
+    "question": "Which restaurant was I thinking of going to for margaritas?",
+    "imperative": "Tell me the place I mentioned to Shirley for drinking ritas.",
+    "terse": "margarita restaraunt idea",
+    "indirect": "I was planning a night out and asked Shirley for advice. Where was I leaning toward?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:81caaa2039a1199e"
+   ],
+   "evidence": [
+    "between 7 and 8.  that will give me time"
+   ],
+   "answer": "Between 7 and 8",
+   "wordings": {
+    "question": "What time did I tell Erin to come over?",
+    "imperative": "Tell me the time window I gave Erin to stop by.",
+    "terse": "erin come ovr time",
+    "indirect": "I invited a friend over after teasing her about the guys she called beautiful. When did I say to show up?"
+   }
+  }
+ ]
+}

@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:scott-s",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:6092644d4374b08e"
+   ],
+   "evidence": [
+    "I thought the deal was for 360 w/ a 10% swing capability."
+   ],
+   "answer": "360 with a 10% swing",
+   "wordings": {
+    "question": "What volume did I think the PSCO deal with Petrogulf was supposed to be for?",
+    "imperative": "Tell me what volume I believed the Petrogulf PSCO deal was done at.",
+    "terse": "petrogulf psco deal volumn",
+    "indirect": "The supply side shows a number that looks off to me for that Colorado deal; what did I originally understand we agreed to?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:d652d577aeefba39"
+   ],
+   "evidence": [
+    "I have an offer in KC right now"
+   ],
+   "answer": "Kansas City (KC)",
+   "wordings": {
+    "question": "In which city did I already have a job offer when I wrote to Lisa in March 2002?",
+    "imperative": "Find which city I had an offer in while I was still waiting on Cincinnati and Chicago.",
+    "terse": "which city job ofer march 2002",
+    "indirect": "I was juggling a few job possibilities after leaving Enron; which one had actually come through with an offer first?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:ce5495aa41388c17"
+   ],
+   "evidence": [
+    "acquiring capacity on El Paso in order to access the South Needles"
+   ],
+   "answer": "Acquire El Paso capacity to reach SoCal's South Needles interconnect",
+   "wordings": {
+    "question": "What idea did we discuss with Drew for getting around the Topock constraint?",
+    "imperative": "Pull up the solution I suggested to Tony for the Topock constraint.",
+    "terse": "topock constraint idea el paso capactiy",
+    "indirect": "Tony is writing a memo on our delivery bottleneck into SoCal; what workaround did I tell him we'd come up with?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:80fa5fd9a37bd0d9"
+   ],
+   "evidence": [
+    "I've changed Section 4.2 in accordance with our e-mail discussion."
+   ],
+   "answer": "Section 4.2",
+   "wordings": {
+    "question": "Which section of the EPFS interconnect agreement did I revise after our email discussion?",
+    "imperative": "Tell me which section I changed in the final El Paso Field Services interconnect agreement.",
+    "terse": "epfs interconect agreement section changed",
+    "indirect": "El Paso's lawyer is asking what moved between drafts of the interconnect deal; which provision did I edit?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:4cc77fd83a0e39ec"
+   ],
+   "evidence": [
+    "The meetings are scheduled for 1:30 pm and all are in the Video Conference"
+   ],
+   "answer": "1:30 pm in the Video Conference Room (49C2)",
+   "wordings": {
+    "question": "What time and where are Drew's 2001 staff meetings held?",
+    "imperative": "Find the time and room for Drew's staff meetings next year.",
+    "terse": "drews staff meeting room and tme",
+    "indirect": "I need to block my calendar for Drew's regular legal meetings; what time do they start and which room are they in?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:8c48606a81595db9"
+   ],
+   "evidence": [
+    "my place is #3309"
+   ],
+   "answer": "Unit #3309 at the Park at River Oaks",
+   "wordings": {
+    "question": "What is Ted Noble's apartment number?",
+    "imperative": "Tell me Ted's unit number at his apartment complex.",
+    "terse": "ted noble apt numbr",
+    "indirect": "I'm driving over to Ted's before steak night and the guard will ask; which unit is his?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:aea0b52e5f078bd2"
+   ],
+   "evidence": [
+    "you guys are going to Osteria D'Aldo for your"
+   ],
+   "answer": "Osteria D'Aldo",
+   "wordings": {
+    "question": "Which restaurant is Rudi's shower being held at?",
+    "imperative": "Tell me the restaurant Rudi Zipter is going to for the shower.",
+    "terse": "rudi shower resturant",
+    "indirect": "I teased Rudi about a diet bet and an upcoming party; where were they going to eat?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:2bbf91b092f5411b"
+   ],
+   "evidence": [
+    "Sally Beck has been named Chief Operating Officer for Enron Net Works"
+   ],
+   "answer": "Sally Beck",
+   "wordings": {
+    "question": "Who was named Chief Operating Officer of Enron Net Works?",
+    "imperative": "Tell me who became COO of Enron Net Works.",
+    "terse": "who new coo enron net wroks",
+    "indirect": "Somebody from Global Risk Management Operations got promoted into the Net Works office of the chair; who was it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:cecc0ba3946a8c18"
+   ],
+   "evidence": [
+    "Their assistant is Audrey\nRobertson."
+   ],
+   "answer": "Audrey Robertson",
+   "wordings": {
+    "question": "Who is the assistant for the Transwestern Commercial Group?",
+    "imperative": "Tell me who the TW commercial team's assistant is.",
+    "terse": "tw commerical group assistant",
+    "indirect": "My new assistant needs an updated phone list for the pipeline commercial folks; who should she ask?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:bea60249d5fe7df9"
+   ],
+   "evidence": [
+    "This is good stuff, it really is rebuttal that the ALJ will appreciate."
+   ],
+   "answer": "John Burkholder (BETA Consulting)",
+   "wordings": {
+    "question": "Who told me the ALJ would appreciate the Transwestern rebuttal testimony draft?",
+    "imperative": "Find who replied that my draft TW rebuttal was good stuff.",
+    "terse": "who liked tw rebutal draft",
+    "indirect": "I circulated draft testimony to the GIR parties for comments; which consultant came back saying he had no specific comments and liked it?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:87716c76a03d870a"
+   ],
+   "evidence": [
+    "take you to lunch or to have a cocktail sometime soon"
+   ],
+   "answer": "Demetrius McDaniel of Akin Gump",
+   "wordings": {
+    "question": "Who wanted to take me to lunch or for a cocktail after running into me in Houston?",
+    "imperative": "Tell me who offered to take me out for lunch or drinks in November 2000.",
+    "terse": "who asked me to lunch nov 2000 lawer",
+    "indirect": "I bumped into an old acquaintance at an evening event and he's in town weekly; who was that again?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:614f5f4d33b4bd47"
+   ],
+   "evidence": [
+    "cousin, Josie Flesher's number (713-626-9466)"
+   ],
+   "answer": "Lisa's cousin Josie Flesher",
+   "wordings": {
+    "question": "Whose number are we supposed to call to RSVP for Lisa's Christmas shower?",
+    "imperative": "Tell me who takes the RSVPs for Lisa Meador's holiday shower.",
+    "terse": "christmas shower rsvp persn",
+    "indirect": "I still need to confirm I'm coming to Lisa's party this weekend; who do I leave a message with?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:80fa5fd9a37bd0d9"
+   ],
+   "evidence": [
+    "Lindberg will be forwarding you wire transfer information"
+   ],
+   "answer": "Lorraine Lindberg",
+   "wordings": {
+    "question": "Who was going to send EPFS the wire transfer information for their payments?",
+    "imperative": "Tell me who I said would forward the wire instructions to El Paso Field Services.",
+    "terse": "who sends epfs wire transfr info",
+    "indirect": "El Paso owes us payments once the interconnect is signed; who on our side was handling how they pay?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:aea0b52e5f078bd2"
+   ],
+   "evidence": [
+    "Just found out from Minal that"
+   ],
+   "answer": "Minal",
+   "wordings": {
+    "question": "Who told me where Rudi's shower was going to be?",
+    "imperative": "Tell me who I heard about Rudi's shower plans from.",
+    "terse": "who told me rudi shower plans",
+    "indirect": "I found out where Rudi's group was celebrating before Rudi mentioned it; who tipped me off?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:ac235f0a7af9430f"
+   ],
+   "evidence": [
+    "enroll me in the March 14-15"
+   ],
+   "answer": "March 14-15, 2000",
+   "wordings": {
+    "question": "When is the Derivatives I class I asked to enroll in?",
+    "imperative": "Tell me the dates of the Derivatives I course I signed up for.",
+    "terse": "derivatves class dates",
+    "indirect": "I asked Gracie to put me in a finance training class; which days will I be out for it?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:8a39b4e22f450002"
+   ],
+   "evidence": [
+    "testimony (Ex. 8) on June 5, 2000"
+   ],
+   "answer": "June 5, 2000",
+   "wordings": {
+    "question": "When was Exhibit 22 admitted in the GIR hearings?",
+    "imperative": "Tell me the date Burkholder's Exhibit 22 was admitted.",
+    "terse": "gir exhibit 22 admited date",
+    "indirect": "The ALJ wanted electronic copies of everything admitted at the gas hearings; on what day did Western Hub's exhibit go in with his direct testimony?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:029547343ca03f47"
+   ],
+   "evidence": [
+    "in I.99-07-003 for Wednesday, September 13,"
+   ],
+   "answer": "Wednesday, September 13, 2000, 10:00 a.m. to noon",
+   "wordings": {
+    "question": "When is SoCalGas holding the settlement conference about Altra?",
+    "imperative": "Tell me the date of the SoCalGas all-party meeting on the Altra issue.",
+    "terse": "socalgas altra setlement conference date",
+    "indirect": "The electronic trading provider backed out of the SoCalGas comprehensive settlement; when are the parties meeting in LA to discuss it?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:49883d918ea58a1d"
+   ],
+   "evidence": [
+    "I will be in Houston for the entire month of April and half of May."
+   ],
+   "answer": "All of April and half of May 2002",
+   "wordings": {
+    "question": "When is Tobin going to be in Houston?",
+    "imperative": "Tell me when Tobin said he'd be in Houston.",
+    "terse": "tobin housten dates",
+    "indirect": "My friend who's been flying between England and Italy wants to do lunch; when will he actually be in town?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:bca9da28a39e1bda"
+   ],
+   "evidence": [
+    "The performance starts at 2:30"
+   ],
+   "answer": "2:30",
+   "wordings": {
+    "question": "What time does the Chorus Line performance start that Mom has tickets for?",
+    "imperative": "Tell me what time the Chorus Line show begins.",
+    "terse": "chorus line start tiem",
+    "indirect": "I'm driving to Austin to see a musical with Mom; what time do I need to be there?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:cecc0ba3946a8c18"
+   ],
+   "evidence": [
+    "Omaha regulatory staff meeting:  Tues. at 8:15."
+   ],
+   "answer": "Tuesdays at 8:15",
+   "wordings": {
+    "question": "When is the Omaha regulatory staff meeting?",
+    "imperative": "Tell me the day and time of the standing Omaha regulatory meeting.",
+    "terse": "omaha regulatroy meeting time",
+    "indirect": "Denise needs to know which recurring morning call I'm tied up on with the Nebraska regulatory group; when is it?"
+   }
+  }
+ ]
+}

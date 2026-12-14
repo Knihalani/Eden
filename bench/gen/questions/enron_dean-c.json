@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:dean-c",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:3e5267f39ec7ec9b"
+   ],
+   "evidence": [
+    "our new BPA Contract # is 10728"
+   ],
+   "answer": "10728",
+   "wordings": {
+    "question": "What is our new BPA contract number?",
+    "imperative": "Tell me the new Bonneville contract number Mike Mier sent the shift.",
+    "terse": "new bpa contarct number",
+    "indirect": "I'm setting up a real-time deal with Bonneville tonight and the old number 96104 won't work anymore."
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:fda6a7d625fd5c56"
+   ],
+   "evidence": [
+    "submit reimbursement for up to $89.00 per month"
+   ],
+   "answer": "up to $89.00 per month",
+   "wordings": {
+    "question": "How much can I get reimbursed per month for parking in an outside lot in Portland?",
+    "imperative": "Find the monthly parking reimbursement limit HR gave for outside lots.",
+    "terse": "parking reimbursment monthly limit",
+    "indirect": "I've been parking in a lot down the street from the World Trade Center and want to know how much of it HR will cover."
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:12faa61586bf744b"
+   ],
+   "evidence": [
+    "for 6people will be ECS5055"
+   ],
+   "answer": "ECS5055",
+   "wordings": {
+    "question": "Which room did Lisa Shoemake book for my 11/27 meeting?",
+    "imperative": "Tell me the room Lisa reserved for my six-person meeting on the 27th.",
+    "terse": "11/27 meeting rom number",
+    "indirect": "I've got six people coming at three o'clock on the 27th and can't remember where East Power Trading put us."
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:1b7c9ce61e02a710"
+   ],
+   "evidence": [
+    "we are 25mw short (total of 350mw short)"
+   ],
+   "answer": "25 MW per hour, 350 MW total",
+   "wordings": {
+    "question": "How short were we at the PGE system on September 25, 2001?",
+    "imperative": "Find how many megawatts we were short at PGE for Tuesday 9/25.",
+    "terse": "pge sytem short mw 9/25",
+    "indirect": "The NW cash desk did a loan deal and real time has to cover it in Portland; how much power do we need to supply?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:294491e2033e197b"
+   ],
+   "evidence": [
+    "ERCOT Sch Fees - $426.80"
+   ],
+   "answer": "$426.80",
+   "wordings": {
+    "question": "What were the ERCOT scheduling fees in Michael Jacobson's report for May 7, 2001?",
+    "imperative": "Pull up the ERCOT scheduling fee amount for 5/7/01.",
+    "terse": "ercot sch fess may 7",
+    "indirect": "I'm reconciling the Texas desk's costs for early May; what did the grid operator charge us for scheduling on the 7th?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:5429a0a430ab9302"
+   ],
+   "evidence": [
+    "Trading period closes 15 minutes before the Operating Period"
+   ],
+   "answer": "15 minutes before the Operating Period",
+   "wordings": {
+    "question": "When does trading close for the hourly firm energy product on the APX exchange?",
+    "imperative": "Tell me how close to the operating period trading stops for APX's firm hourly product.",
+    "terse": "apx firm hourly trading cutof",
+    "indirect": "We're going to trade hourly power on the new electronic exchange in Texas; how late can we still post before the hour?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:250e594842f45913"
+   ],
+   "evidence": [
+    "Hilton Austin Airport"
+   ],
+   "answer": "Hilton Austin Airport",
+   "wordings": {
+    "question": "Where is the data transport work group meeting in Texas being held?",
+    "imperative": "Find the venue for the TDTWG in-person meeting.",
+    "terse": "tdtwg meeting locaton",
+    "indirect": "The ERCOT Met Center was booked, so where did Dave Darnell move the data transport group's get-together?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:43debfbe538681ef"
+   ],
+   "evidence": [
+    "Fitzpatrick, Amy"
+   ],
+   "answer": "Amy Fitzpatrick",
+   "wordings": {
+    "question": "Who asked me about my pre-employment drug test for UBS?",
+    "imperative": "Tell me who chased me about the UBS drug test.",
+    "terse": "who askd about ubs drug test",
+    "indirect": "HR said their records were missing my screening for the new employer; who was it that followed up with me?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:40325a9c73c579f3"
+   ],
+   "evidence": [
+    "I spoke to Amy and she would love to meet you"
+   ],
+   "answer": "Amy (amy_ross@baxter.com)",
+   "wordings": {
+    "question": "Who did Erin say would love to meet me?",
+    "imperative": "Find the friend Erin Williams wanted to introduce me to.",
+    "terse": "erin friend wants to meat me",
+    "indirect": "Erin was setting me up with someone before Memorial Day and I need to reach out; who was it?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:eb81eff04ca14858"
+   ],
+   "evidence": [
+    "Seksaria, Rahul"
+   ],
+   "answer": "Rahul Seksaria",
+   "wordings": {
+    "question": "Who did Greg Trefz ask to make the changes to the ERCOT price model?",
+    "imperative": "Tell me who Greg asked to update the pricing model with hourly scalars and jump controls.",
+    "terse": "who updating ercot price modle",
+    "indirect": "Doug wants a price distribution that isn't driven by temperatures; who's actually doing the research and model work?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:1168eabd96772066"
+   ],
+   "evidence": [
+    "please contact Ken Cowan- 713-507- 6574"
+   ],
+   "answer": "Ken Cowan",
+   "wordings": {
+    "question": "Who is the contact for questions about Dynegy's ancillary services request for proposal?",
+    "imperative": "Find the person to call with questions on Dynegy's request for ancillary services bids.",
+    "terse": "dynegy ancilary bid request contact",
+    "indirect": "Doug forwarded me Dynegy's request for reserve bids and I have questions; who do I call over there?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:509158c5d90b41e9"
+   ],
+   "evidence": [
+    "Diane Cutsforth"
+   ],
+   "answer": "Diane Cutsforth",
+   "wordings": {
+    "question": "Who asked the real-time shift to supply 44 MW of light load hours at the PGE system?",
+    "imperative": "Tell me who sent the request for 44 MW light-load supply at PGE for Sunday and Monday.",
+    "terse": "who sent pge 44mw lendng request",
+    "indirect": "I'm on shift this weekend covering a loan to Portland General; who from pre-scheduling sent that over?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:f8d60eae1dfa82f8"
+   ],
+   "evidence": [
+    "excellent pictures taken by David Kiepke"
+   ],
+   "answer": "David Kiepke",
+   "wordings": {
+    "question": "Who took the pictures of the Frontera rotor at the Alstom repair facility?",
+    "imperative": "Find who photographed the Frontera rotor in the Alstom shop.",
+    "terse": "who took frontera rotor picturs",
+    "indirect": "Frank from TECO sent me shots of the plant's turbine part being repaired in Richmond; who actually took them?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:65384663e95376f4"
+   ],
+   "evidence": [
+    "please contact Debra Davidson, Chris Calger, or me"
+   ],
+   "answer": "Debra Davidson, Chris Calger or Tim Belden",
+   "wordings": {
+    "question": "Who should I contact with questions about the Portland office all-hands?",
+    "imperative": "Tell me who to ask about the Enron Portland all-hands meeting.",
+    "terse": "portland all hands questons contact",
+    "indirect": "I can't find the plaza-level conference room for the big office meeting; who can I ask?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:43debfbe538681ef"
+   ],
+   "evidence": [
+    "Monday Feb 4th"
+   ],
+   "answer": "Monday, February 4 (2002)",
+   "wordings": {
+    "question": "On what date did I take my UBS pre-employment drug test?",
+    "imperative": "Find the date I told Amy I took the UBS drug test.",
+    "terse": "ubs drug tset date",
+    "indirect": "The new employer's HR records might still be off; what day did I say I went in for my screening?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:65384663e95376f4"
+   ],
+   "evidence": [
+    "at 3:00 p.m. on Thursday, October 25"
+   ],
+   "answer": "3:00 p.m., Thursday October 25 (2001)",
+   "wordings": {
+    "question": "When is the all-hands meeting for the Portland office?",
+    "imperative": "Tell me the date and time of Tim Belden's all-employee meeting in Portland.",
+    "terse": "portland all employe meeting time",
+    "indirect": "Tim invited the whole office to a meeting with refreshments; when do I need to be there?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:250e594842f45913"
+   ],
+   "evidence": [
+    "Wednesday October 31, 2001"
+   ],
+   "answer": "Wednesday, October 31, 2001, 9:00am-12:30pm",
+   "wordings": {
+    "question": "When is the face-to-face meeting of the Texas Data Transport Work Group?",
+    "imperative": "Find the date of the next in-person TDTWG meeting.",
+    "terse": "tdtwg face to face meetng date",
+    "indirect": "I might drive to Austin for the GISB EDM standards session; what day is it?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:2f32d6caf994d1cd"
+   ],
+   "evidence": [
+    "Registration and Qualification by March 1, 2001"
+   ],
+   "answer": "by March 1, 2001",
+   "wordings": {
+    "question": "By when does ERCOT want QSE registration and qualification completed?",
+    "imperative": "Tell me the deadline ERCOT set for finishing QSE registration and qualification.",
+    "terse": "qse registraton deadline ercot",
+    "indirect": "We're signing up as a scheduling entity in Texas; how long do we have to get fully qualified?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:5429a0a430ab9302"
+   ],
+   "evidence": [
+    "that will open June 1st in the ERCOT market"
+   ],
+   "answer": "June 1st (2001)",
+   "wordings": {
+    "question": "When does the APX Trading Exchange open in the ERCOT market?",
+    "imperative": "Find the launch date of APX's trading exchange in ERCOT.",
+    "terse": "apx exchange opne date ercot",
+    "indirect": "We want to do electronic matching trades in Texas once the new platform is live; when does it start?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:5321434efddd624e"
+   ],
+   "evidence": [
+    "The Longhorns accepted a bid Wednesday to play in the Friday, Dec. 29,"
+   ],
+   "answer": "Friday, December 29 (2000)",
+   "wordings": {
+    "question": "What date is the Longhorns' Holiday Bowl game?",
+    "imperative": "Tell me when Texas plays in the Holiday Bowl.",
+    "terse": "longhorns holday bowl date",
+    "indirect": "I'm thinking of flying to San Diego to watch UT play Oregon or Oregon State; what day is the game?"
+   }
+  }
+ ]
+}

@@ -23,6 +23,16 @@ export const SPLITS: Split[] = [
       { origin: "enron", name: "donohoe-t" },
       { origin: "enron", name: "lewis-a" },
       { origin: "stackexchange", name: "freelancing" },
+      // Added by D2358, after the first dev set was spent on D2351–D2357: six more Enron people drawn among the
+      // same 115 maildirs, the ten above excluded (seed 2357), and two more forums.
+      { origin: "enron", name: "scott-s" },
+      { origin: "enron", name: "lokey-t" },
+      { origin: "enron", name: "skilling-j" },
+      { origin: "enron", name: "dean-c" },
+      { origin: "enron", name: "presto-k" },
+      { origin: "enron", name: "lenhart-m" },
+      { origin: "stackexchange", name: "pm" },
+      { origin: "stackexchange", name: "writers" },
     ],
   },
   {

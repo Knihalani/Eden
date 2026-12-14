@@ -43,6 +43,12 @@ export interface Row {
 export const corpusIdOf = (spec: { origin: string; name: string }) =>
   spec.origin === "stackexchange" ? `stackexchange:${spec.name}.stackexchange.com` : `${spec.origin}:${spec.name}`;
 
+/** Says a corpus is skipped for want of frozen questions; false, so it reads as a filter's rejection. */
+function skipped(split: string, id: string): false {
+  console.warn(`${split} ${id}: no frozen questions, skipped`);
+  return false;
+}
+
 export async function runCorpus(
   corpus: Corpus,
   set: QuestionSet,
@@ -228,23 +234,22 @@ if (import.meta.main) {
   const splits = SPLITS.filter((s) => values.split === "all" || s.name === values.split);
   if (splits.length === 0) throw new Error("--split is dev, test or all");
   const rows: Row[] = [];
-  for (const split of splits) {
-    for (const spec of split.corpora) {
-      const id = corpusIdOf(spec);
-      const set = questionSetOf(id);
-      const t0 = performance.now();
-      const got = await runCorpus(readCorpus(id), set, split.name, {
-        searchOnly: values["search-only"]!,
-        serve,
-        fresh: values.fresh!,
-        ...(embed ? { embed } : {}),
-        ...(config ? { config } : {}),
-      });
-      rows.push(...got.rows);
-      console.error(
-        `${split.name} ${id}: ${set.questions.length} questions, copy ${JSON.stringify(got.copy)}, ${Math.round(performance.now() - t0)} ms`,
-      );
-    }
+  // A corpus whose questions are not frozen yet is skipped, said aloud: a split can grow before its writing ends.
+  const pairs = splits.flatMap((split) => split.corpora.map((spec) => ({ split, spec, id: corpusIdOf(spec) })));
+  for (const { split, id } of pairs.filter((p) => existsSync(questionsFile(p.id)) || skipped(p.split.name, p.id))) {
+    const set = questionSetOf(id);
+    const t0 = performance.now();
+    const got = await runCorpus(readCorpus(id), set, split.name, {
+      searchOnly: values["search-only"]!,
+      serve,
+      fresh: values.fresh!,
+      ...(embed ? { embed } : {}),
+      ...(config ? { config } : {}),
+    });
+    rows.push(...got.rows);
+    console.error(
+      `${split.name} ${id}: ${set.questions.length} questions, copy ${JSON.stringify(got.copy)}, ${Math.round(performance.now() - t0)} ms`,
+    );
   }
   const text = report(rows);
   console.log(text);

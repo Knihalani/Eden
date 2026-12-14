@@ -181,6 +181,9 @@ export interface Harness {
   ask(question: string, maxItems?: number): Promise<AskResponse>;
   /** The copy's size per source after the sync ran. */
   copy: Record<string, number>;
+  /** Lab probes only: the partner and its cache, to read a lookup's stages. */
+  partner: ContextPartner;
+  cache: ItemCache;
   close(): Promise<void>;
 }
 
@@ -207,10 +210,11 @@ export async function openHarness(
   const clock = { at: corpus.now };
   const now = () => clock.at;
   const semantic = options.embed ? new SemanticIndex(new LocalEmbedder(options.embed)) : undefined;
+  const cache = new ItemCache();
   const partner = new ContextPartner({
     sources: async () => sources,
     sourceMap: new SourceMap(":memory:"),
-    cache: new ItemCache(),
+    cache,
     budget: new Budget(),
     model: null,
     // Local mode's own default (main.ts: `{ compactAsk: true }` when no EDEN_ENGINE_CONFIG is set, D2310).
@@ -230,6 +234,8 @@ export async function openHarness(
   return {
     scope,
     copy,
+    partner,
+    cache,
     // Each question a simulated minute after the last, the sync ticking as eden-local's timer does: asked at one
     // frozen instant, eighty questions drained the per-minute source-call budget (`syncCallsPerMin`) that real time
     // refills, and every live search after the first few answered "limited".

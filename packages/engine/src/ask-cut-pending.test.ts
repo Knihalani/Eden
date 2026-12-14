@@ -53,6 +53,7 @@ describe("audit A5: ask removes a pending packet whose item it cut", () => {
       sources: async () => [source],
       now: () => NOW,
       config: {
+        askExpand: true,
         askReader: true,
         askReaderWaitMs: 2_000,
         readerPush: true,

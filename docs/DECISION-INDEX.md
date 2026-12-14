@@ -135,6 +135,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2355 | 2026-12-14 | Finding: nine hard-wired question-shape lanes get a switch each (default on, no behaviour change), and on blind questions eight are inert… | finding |
 | D2356 | 2026-12-14 | Finding: eden-local's optional dense lane closes much of the indirect-wording gap on mail, and on a source larger than its window it… | finding |
 | D2357 | 2026-12-14 | Adopted by the owner's call: `entityTypos` off in the default. | adopted |
+| D2358 | 2026-12-14 | Lab: the generalisation benchmark's dev split grows from 5 corpora to 13. | lab |
+| D2359 | 2026-12-14 | Adopted: phrasing expansion off in the default (`askExpand` false). | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |

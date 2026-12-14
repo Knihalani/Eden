@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:skilling-j",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:814f00c17b7e27ca"
+   ],
+   "evidence": [
+    "the value of the transaction of $620,000"
+   ],
+   "answer": "an increase of $620,000",
+   "wordings": {
+    "question": "By how much did the amendment to the Simon Property Group deal change the transaction's value?",
+    "imperative": "Tell me how much the Simon Property Group amendment added to the value of the deal.",
+    "terse": "simon property amendmnet value change",
+    "indirect": "Jeff wants to know whether that shopping-mall buyout got better or worse after the April change, and by how much."
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:65a2b295bce474ab"
+   ],
+   "evidence": [
+    "we could get Jeff to $100,000 this year?"
+   ],
+   "answer": "$100,000",
+   "wordings": {
+    "question": "What fundraising amount did Amelia hope Jeff would reach for the MS150 this year?",
+    "imperative": "Find the fundraising target Amelia suggested for Jeff's MS150 ride.",
+    "terse": "ms150 jeff fundrasing target",
+    "indirect": "BP is trying to beat our team in the bike charity ride, so what figure did the club want Jeff to raise?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:e4fb436814ba002b"
+   ],
+   "evidence": [
+    "Your P number is P00500599."
+   ],
+   "answer": "P00500599",
+   "wordings": {
+    "question": "What is Jeff's P number that the ISC hotline gave him?",
+    "imperative": "Pull up Jeff's P number from the ISC hotline.",
+    "terse": "jeff p numbr isc",
+    "indirect": "Jeff is locked out of XMS again and needs his employee ID to get back in."
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:5207343a09684fa5"
+   ],
+   "evidence": [
+    "additional Enron commitments of $300million approved today"
+   ],
+   "answer": "$300 million",
+   "wordings": {
+    "question": "How much in additional Enron commitments was approved at the board meeting for the Cuiaba project?",
+    "imperative": "Tell me the size of the extra Enron commitment approved for Cuiaba.",
+    "terse": "cuiaba additonal commitment amount",
+    "indirect": "Rick Buy is updating the resolution for that Brazil power project and I need the extra amount the board signed off on."
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:8d3fbfe8bf6d2f0e"
+   ],
+   "evidence": [
+    "Put me down for $750"
+   ],
+   "answer": "$750",
+   "wordings": {
+    "question": "How much did Kevin Hannon pledge toward Jeff's ride?",
+    "imperative": "Find the amount Kevin Hannon pledged for Jeff's bike ride.",
+    "terse": "kevin hannon plege amount",
+    "indirect": "I'm tallying up the sponsorships I chased down for Jeff's ride; what did the broadband guy commit?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:bfc8fdd775f960ea"
+   ],
+   "evidence": [
+    "We had 14 riders and 10 volunteers"
+   ],
+   "answer": "14 riders and 10 volunteers",
+   "wordings": {
+    "question": "How many riders and volunteers did Team Enron Midwest have for the Illinois MS 150?",
+    "imperative": "Tell me how many riders and volunteers the Illinois Enron team had.",
+    "terse": "illinois ms150 team ridres volunteers",
+    "indirect": "Jeff wants to thank the Midwest folks who did the charity bike ride; how big was their group?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:c3b756a6fdc921b8"
+   ],
+   "evidence": [
+    "Class is held at Enron in room ECN560"
+   ],
+   "answer": "room ECN560",
+   "wordings": {
+    "question": "In which room does the GMAT prep class in our building meet?",
+    "imperative": "Find the room where the Enron GMAT prep course meets.",
+    "terse": "gmat course room enron buidling",
+    "indirect": "Someone on our floor wants to sit the business school entrance exam prep class in the building; where does it meet?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:e06f354fc0f498a1"
+   ],
+   "evidence": [
+    "William R. Donovan (Bill)"
+   ],
+   "answer": "William R. (Bill) Donovan",
+   "wordings": {
+    "question": "Who was Bill Brannen from Angus referred to for Enron's facility issues?",
+    "imperative": "Tell me who we pointed the Angus Systems salesman to about facilities.",
+    "terse": "angus facilites contact referred",
+    "indirect": "John Miller's golfing friend is calling again about his building maintenance software; whose name did we give him?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:36ef7b39cc6c7191"
+   ],
+   "evidence": [
+    "I have asked Joe Dilg of Vinson & Elkins"
+   ],
+   "answer": "Joe Dilg (Vinson & Elkins) and Rob Walls",
+   "wordings": {
+    "question": "Who did James Derrick ask to look into the Turkish energy sector corruption report?",
+    "imperative": "Tell me who Jim Derrick assigned to the Turkey corruption matter.",
+    "terse": "turkey corrupton who investigating",
+    "indirect": "Jeff asked me who's handling the legal follow-up on that FCPA issue John Sherriff raised from London."
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:1cbbee38cd0a28ca"
+   ],
+   "evidence": [
+    "John Sodergreen"
+   ],
+   "answer": "John Sodergreen of Scudder Publishing",
+   "wordings": {
+    "question": "Who asked Jeff to join the editorial board for The Desk?",
+    "imperative": "Find who invited Jeff onto the Scudder Publishing editorial board.",
+    "terse": "who invited jeff editorial bord",
+    "indirect": "Jeff mentioned an energy trade newsletter wanted him as an on-call advisor after he left; who was that from?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:c607ca18491ffafa"
+   ],
+   "evidence": [
+    "I am Mike's brother, Ronnie, living in San"
+   ],
+   "answer": "Ronnie Morgan",
+   "wordings": {
+    "question": "Who invited Jeff to speak to the San Diego YPO chapter about the California energy crisis?",
+    "imperative": "Tell me who asked Jeff to give a dinner talk to the San Diego YPO group.",
+    "terse": "san diego ypo invite who sent",
+    "indirect": "Jeff is thinking of doing a dinner talk in Southern California about the power crisis; whose invitation was that?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:666e647c44c9305e"
+   ],
+   "evidence": [
+    "From: Michael Cuccia/ENRON@enronXgate"
+   ],
+   "answer": "Michael Cuccia",
+   "wordings": {
+    "question": "Who warned us that the online Enron org chart showed the wrong information?",
+    "imperative": "Find who reported the outdated organization chart on the Enron Information menu.",
+    "terse": "who flagged wrong org chrt",
+    "indirect": "I want to let the person know we fixed the chart that still listed Rich Kinder; who tipped us off?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:3e4821f4b1d750ac"
+   ],
+   "evidence": [
+    "Great job Laura"
+   ],
+   "answer": "Laura Schwartz",
+   "wordings": {
+    "question": "Who sent the rundown of which media outlets covered the United Way press conference?",
+    "imperative": "Tell me who reported the TV and radio coverage of the United Way announcement.",
+    "terse": "united way press covrage who sent",
+    "indirect": "Jeff wants to thank whoever got Channel 2, 45 and 48 out to the charity press event."
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:5cef0d009c438f0e"
+   ],
+   "evidence": [
+    "Harold Buchanan"
+   ],
+   "answer": "Harold Buchanan",
+   "wordings": {
+    "question": "Who thanked Jeff for sponsoring him in the MIT Sloan Fellows Program?",
+    "imperative": "Find who wrote from MIT thanking Jeff and Lou for their sponsorship.",
+    "terse": "who at mit sloan thankd jeff",
+    "indirect": "Somebody on a year-long business fellowship in Cambridge wants Jeff to visit his class; who was that?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:edb3310f40aecb75"
+   ],
+   "evidence": [
+    "until December 23 when they send them"
+   ],
+   "answer": "until December 23",
+   "wordings": {
+    "question": "Until what date would KLM hold Jeff's shipment from South Africa before sending it to a government warehouse?",
+    "imperative": "Tell me the deadline KLM Cargo gave for holding Jeff's South Africa purchases.",
+    "terse": "klm cargo hold deadine",
+    "indirect": "The customs broker still needs the detailed item list for the things Jeff bought overseas; how long do I have before they go to storage?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:5cef0d009c438f0e"
+   ],
+   "evidence": [
+    "return to Enron after the program is over (Summer 2002)"
+   ],
+   "answer": "Summer 2002",
+   "wordings": {
+    "question": "When does Harold Buchanan expect to return to Enron after his MIT program?",
+    "imperative": "Find when Harold Buchanan plans to come back to Enron.",
+    "terse": "harold buchanan retrun date",
+    "indirect": "Jeff is planning staffing for next year and wants to know when our guy studying in Cambridge is coming back."
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:36ef7b39cc6c7191"
+   ],
+   "evidence": [
+    "On January 6, the military took seven energy sector bureaucrats into custody."
+   ],
+   "answer": "January 6 (2001)",
+   "wordings": {
+    "question": "On what date did the Turkish military take the energy sector bureaucrats into custody?",
+    "imperative": "Tell me when the Turkish military detained the energy officials.",
+    "terse": "turkish militry custody date",
+    "indirect": "Legal wants a timeline for the Turkey situation; when did the arrests of the ministry officials start?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:465872b79b8732ab"
+   ],
+   "evidence": [
+    "they will probably arrive after 7:30"
+   ],
+   "answer": "after 7:30 p.m. on Wednesday",
+   "wordings": {
+    "question": "What time did I tell Paul Hobby that Jeff and Rebecca would arrive at his open house?",
+    "imperative": "Tell me what arrival time I gave Paul Hobby for Jeff and Rebecca.",
+    "terse": "hobby open house arival time",
+    "indirect": "Jeff has his kids early that evening, so what time did I say he'd get to the holiday party?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:c3b756a6fdc921b8"
+   ],
+   "evidence": [
+    "will begin Monday, November 26th"
+   ],
+   "answer": "Monday, November 26th",
+   "wordings": {
+    "question": "When does the next GMAT prep class in our building start?",
+    "imperative": "Find the start date of the next GMAT prep course in the building.",
+    "terse": "next gmat corse start date",
+    "indirect": "Someone here wants to apply to business school by the January deadline; when does the next on-site prep class kick off?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:0d2426ad21878c38"
+   ],
+   "evidence": [
+    "Wed, 13 Dec 2000"
+   ],
+   "answer": "December 13, 2000",
+   "wordings": {
+    "question": "When did Don Reid write to congratulate Jeff on his new position?",
+    "imperative": "Tell me the date Don Reid sent his congratulations to Jeff.",
+    "terse": "don reid congrats emial date",
+    "indirect": "I'm sorting the notes Jeff got after his promotion was announced; when did Don's note come in?"
+   }
+  }
+ ]
+}

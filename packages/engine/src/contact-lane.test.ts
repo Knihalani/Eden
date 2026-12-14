@@ -179,7 +179,7 @@ describe("the enumeration roster's scan (D2324)", () => {
       filler("one"),
       filler("two"),
     ]);
-    const p = corePartner({ sources: async () => [source], config: {} });
+    const p = corePartner({ sources: async () => [source], config: { askExpand: true } });
     const r = await p.ask({
       tenantId: "acme-assistant",
       userId: "u1",
@@ -222,7 +222,7 @@ describe("the enumeration roster's scan (D2324)", () => {
       filler("one"),
       filler("two"),
     ]);
-    const p = corePartner({ sources: async () => [source], config: {} });
+    const p = corePartner({ sources: async () => [source], config: { askExpand: true } });
     const r = await p.ask({
       tenantId: "acme-assistant",
       userId: "u1",

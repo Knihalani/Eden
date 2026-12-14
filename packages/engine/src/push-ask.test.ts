@@ -310,7 +310,7 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
     const poolFor = async (text: string) => {
       const pools: PushPoolReport[] = [];
       const p = setup(
-        { ...gated, pushAsk: true, pushCandidates: 3 },
+        { ...gated, pushAsk: true, pushCandidates: 3, askExpand: true },
         says(["Investor privacy", "Backing update"]),
         pools,
         items,

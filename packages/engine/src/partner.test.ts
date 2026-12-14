@@ -1047,7 +1047,7 @@ describe("no-model fallback limits (D36)", () => {
       { ref: "nl", title: "The weekly review newsletter", text: "You are subscribed to this newsletter: budget news" },
       { ref: "br", title: "Subscription notes", text: "A newsletter I am subscribed to wrote about the budget" },
     ];
-    const { p } = partner({}, [new StaticSource("notes", "notes", docs)]);
+    const { p } = partner({ config: { askExpand: true } }, [new StaticSource("notes", "notes", docs)]);
     const answer = await p.ask({ ...scope, question: "which newsletters am I subscribed to?", maxItems: 1 });
     expect(answer.citations.map((c) => c.itemId)).toEqual(["notes:nl"]);
   });

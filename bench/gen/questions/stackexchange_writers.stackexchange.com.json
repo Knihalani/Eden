@@ -1,0 +1,345 @@
+{
+ "corpus": "stackexchange:writers.stackexchange.com",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "forum:67677"
+   ],
+   "evidence": [
+    "continue to use 50000 to 59999 for the price range less than $100"
+   ],
+   "answer": "50000 to 59999",
+   "wordings": {
+    "question": "In the five-digit book price add-on, what code range do US prices under $100 use?",
+    "imperative": "Tell me which EAN-5 range is used for US dollar prices below $100.",
+    "terse": "ean5 us price rnage under 100",
+    "indirect": "I'm setting up the barcode for a paperback priced at $24.99 in the US; which block of numbers should the price add-on fall in?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "forum:69098"
+   ],
+   "evidence": [
+    "you have to pay performance royalties"
+   ],
+   "answer": "Pay performance royalties",
+   "wordings": {
+    "question": "If I write new lyrics to an existing song's tune, what do I need to do to use the original music?",
+    "imperative": "Find what the answer said is required to use the music of a known song with new lyrics.",
+    "terse": "new lyrics old song music royaltis",
+    "indirect": "A friend wrote a poem that fits a famous melody and wants to perform it with the tune; what did the forum say they'd owe?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "forum:64601"
+   ],
+   "evidence": [
+    "the goddess Nike is registered as a trademark"
+   ],
+   "answer": "Nike",
+   "wordings": {
+    "question": "Which goddess was given as an example of a deity name registered as a trademark?",
+    "imperative": "Tell me the example of a god's name that has been trademarked.",
+    "terse": "goddess name trademakred example",
+    "indirect": "I'm naming a company in my novel after an ancient deity and wondered if that's ever been locked up legally; what was the example someone gave?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "forum:62451"
+   ],
+   "evidence": [
+    "you would want to use a new chapter that begins with italics"
+   ],
+   "answer": "Start a new chapter in italics",
+   "wordings": {
+    "question": "How did Dave suggest formatting an extremely long flashback?",
+    "imperative": "Find the advice on how to mark a very long flashback in a novel.",
+    "terse": "long flashbak formatting",
+    "indirect": "My protagonist's backstory runs for pages and readers get lost about when it starts; what layout trick was recommended for that length?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "forum:63804"
+   ],
+   "evidence": [
+    "In the movie Photographing Faeries Ben Kingsley plays the Anglican priest"
+   ],
+   "answer": "Photographing Faeries (Ben Kingsley's sermon)",
+   "wordings": {
+    "question": "Which movie was recommended as an example of a memorable funeral sermon?",
+    "imperative": "Tell me the film Boba Fit cited for a funeral sermon that really crackled.",
+    "terse": "movie funeral sermn example",
+    "indirect": "I'm stuck writing a burial scene that doesn't feel stale; what film did someone point to for a priest's eulogy done well?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "forum:60923"
+   ],
+   "evidence": [
+    "24 secondary characters and 70 tertiary characters"
+   ],
+   "answer": "70 tertiary characters",
+   "wordings": {
+    "question": "How many tertiary characters did Brie Red plan for their screenplay?",
+    "imperative": "Find how many minor characters were planned in the screenplay with too many people.",
+    "terse": "brie red tertiary charcters count",
+    "indirect": "Someone worried their screenplay world was overcrowded; how many bit-part characters were they planning?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "forum:59286"
+   ],
+   "evidence": [
+    "I am looking for a 1,500 word article"
+   ],
+   "answer": "1,500 words",
+   "wordings": {
+    "question": "How long did Lance want his history-of-finance article to be?",
+    "imperative": "Tell me the target word count for the finance history piece Lance was writing.",
+    "terse": "finance histroy article word count",
+    "indirect": "Someone had 15,000 words of facts on how money evolved and needed to cut it down; what length were they aiming for?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "forum:69172"
+   ],
+   "evidence": [
+    "Q: What is the difference between 'rising action' and 'mid-point'?"
+   ],
+   "answer": "Amadeus (me)",
+   "wordings": {
+    "question": "Who explained the difference between rising action and the midpoint in three-act structure?",
+    "imperative": "Find who answered the question about rising action versus the story midpoint.",
+    "terse": "who explaned rising action vs midpoint",
+    "indirect": "I want to reread the explanation of how complications escalate up to a story's middle failure; who wrote that one?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "forum:66936"
+   ],
+   "evidence": [
+    "I need to compare two documents for common sentences and phrases."
+   ],
+   "answer": "lemonbars",
+   "wordings": {
+    "question": "Who asked for a tool to find the sentences two documents have in common rather than their differences?",
+    "imperative": "Tell me who posted about needing an inverse diff for plain text files.",
+    "terse": "who askd inverse diff tool",
+    "indirect": "I need to spot duplicated passages between two drafts and remember someone on the site struggled with the same thing; who was it?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "forum:67433"
+   ],
+   "evidence": [
+    "I'm pitching an adult fantasy book with a young protagonist"
+   ],
+   "answer": "IchabodE",
+   "wordings": {
+    "question": "Who was looking for comp titles for an adult fantasy with a young Arya Stark-like heroine?",
+    "imperative": "Find who asked about comps for an adult fantasy with a murderous child protagonist.",
+    "terse": "who needed comps adult fantsy arya",
+    "indirect": "I'm querying agents with a book that has a fierce kid lead and remember someone else hitting the same comp-title wall; who?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "forum:62785"
+   ],
+   "evidence": [
+    "have your character give the two internal voices a name each"
+   ],
+   "answer": "High Performance Mark",
+   "wordings": {
+    "question": "Who suggested giving a character's two inner voices names instead of using different typefaces?",
+    "imperative": "Tell me who answered the question on formatting a character with two voices in her head.",
+    "terse": "who said name the inner voices",
+    "indirect": "My heroine argues with herself constantly and I was going to use two fonts; whose advice talked me out of that?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "forum:67674"
+   ],
+   "evidence": [
+    "Leonardo wrote on loose papers that were bound into notebooks after his death."
+   ],
+   "answer": "EDL",
+   "wordings": {
+    "question": "Who answered the question about how books were produced before printing?",
+    "imperative": "Find who wrote the answer mentioning Leonardo's loose papers being bound into notebooks.",
+    "terse": "who answred books before printing pres",
+    "indirect": "For my medieval setting I want to reread the explanation of how manuscripts were put together; who posted it?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "forum:61352"
+   ],
+   "evidence": [
+    "is to overlap their speech-bubbles"
+   ],
+   "answer": "user54131",
+   "wordings": {
+    "question": "Who suggested overlapping speech bubbles to show comic characters talking at once?",
+    "imperative": "Tell me who drew the illustration of simultaneous speech in comic panels.",
+    "terse": "who overlap speach bubbles comic",
+    "indirect": "My graphic novel has a shouting match where everyone talks over each other; whose answer showed how to letter that?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "forum:63690"
+   ],
+   "evidence": [
+    "is the word \"cull\" something that is regularly used in spoken English"
+   ],
+   "answer": "KWriter",
+   "wordings": {
+    "question": "Who asked whether the word \"cull\" is commonly used in spoken English after seeing it in a headline?",
+    "imperative": "Find who posted about the Twitter contractor layoffs headline and an unfamiliar verb.",
+    "terse": "who asked about cul word",
+    "indirect": "A non-native speaker was puzzled by a news headline about Musk's layoffs; who was that?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "forum:61883"
+   ],
+   "evidence": [
+    "Posted by Amadeus on 2022-04-13T20:14:39.857"
+   ],
+   "answer": "April 13, 2022",
+   "wordings": {
+    "question": "When did I answer the question about opening a story with a character who never reappears?",
+    "imperative": "Tell me the date I posted my answer suggesting the prologue be told from the five-year-old girl's POV.",
+    "terse": "when i answerd prologue charater never appears",
+    "indirect": "I once advised someone to tell a goodbye scene from a little girl's point of view; when was that?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "forum:67786"
+   ],
+   "evidence": [
+    "Posted by Malabian on 2024-02-07T03:01:03.490"
+   ],
+   "answer": "February 7, 2024",
+   "wordings": {
+    "question": "When did Malabian ask which order to publish a nine-story series with overlapping timelines?",
+    "imperative": "Find the date of the question about whether V's story should come first or last in the series.",
+    "terse": "when malabian seris order question",
+    "indirect": "I'm planning linked novels whose timelines overlap and remember someone asking how to sequence theirs; when was that?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "forum:62462"
+   ],
+   "evidence": [
+    "Posted by aurorajack on 2022-06-20T22:11:55.857"
+   ],
+   "answer": "June 20, 2022",
+   "wordings": {
+    "question": "When did aurorajack ask for advice on getting past perfectionism while drafting?",
+    "imperative": "Find the date of the question about pushing past the voice that says your writing is bad.",
+    "terse": "when perfectionist writer question postd",
+    "indirect": "I keep cringing at my own drafts and remember someone asked the forum for concrete tactics beyond 'just write'; when was that?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "forum:59254"
+   ],
+   "evidence": [
+    "Posted by Sayaman on 2021-10-09T13:53:56.760"
+   ],
+   "answer": "October 9, 2021",
+   "wordings": {
+    "question": "When did Sayaman ask how to put an unknown song into a movie script?",
+    "imperative": "Tell me when the question about indicating singing in a screenplay was posted.",
+    "terse": "when sung part script qustion",
+    "indirect": "I'm scripting a scene where a song with made-up lyrics plays, and recall a thread on that; when was it asked?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "forum:67089"
+   ],
+   "evidence": [
+    "Posted by Roberto on 2023-10-03T04:11:16.400"
+   ],
+   "answer": "October 3, 2023",
+   "wordings": {
+    "question": "When did Roberto ask for a term for a curled-up sitting position?",
+    "imperative": "Find the date Roberto posted asking for an alternative to \"foetal position\".",
+    "terse": "roberto sitting postion question date",
+    "indirect": "I need a word for someone hugging their knees while seated and think somebody asked this once; when?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "forum:64131"
+   ],
+   "evidence": [
+    "Posted by Oyeranti on 2023-01-10T17:39:35.980"
+   ],
+   "answer": "January 10, 2023",
+   "wordings": {
+    "question": "When did Oyeranti ask about narrating from the perspective of a depressed, suicidal protagonist?",
+    "imperative": "Tell me when the question about writing from a mentally unstable lead's point of view was posted.",
+    "terse": "when mentaly unstable pov question",
+    "indirect": "My narrator is struggling with depression and I recall a similar thread about first-person viewpoint; when was it posted?"
+   }
+  }
+ ]
+}

@@ -1,0 +1,345 @@
+{
+ "corpus": "stackexchange:pm.stackexchange.com",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "forum:34698"
+   ],
+   "evidence": [
+    "represented by a single stage in your Kanban board"
+   ],
+   "answer": "Merge modify and evaluate into one board stage with a vertical split",
+   "wordings": {
+    "question": "What did Barnaby suggest for handling a loop between modification and evaluation on a Kanban board?",
+    "imperative": "Tell me how Barnaby recommended modelling the modify-evaluate loop on the board.",
+    "terse": "kanban modify evalaute loop suggestion",
+    "indirect": "Our tickets bounce back and forth between two columns and it wrecks our flow metrics; what was the advice for showing that?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "forum:26557"
+   ],
+   "evidence": [
+    "add (Rejected) to the start of the summary"
+   ],
+   "answer": "Prefix the summary with (Rejected) and move it to Done",
+   "wordings": {
+    "question": "How did Sarov's team mark user stories that turned out not to be possible in Jira?",
+    "imperative": "Tell me what Sarov's team does in Jira with stories that can't be done.",
+    "terse": "jira rejcted stories how to mark",
+    "indirect": "We have backlog items nobody will ever build and I don't want to delete them; what simple approach did someone describe for flagging them?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "forum:27666"
+   ],
+   "evidence": [
+    "strongly suggests it is once every two weeks"
+   ],
+   "answer": "Once every two weeks",
+   "wordings": {
+    "question": "How often should the Service Delivery Review happen according to Barnaby's reading of the article?",
+    "imperative": "Tell me the frequency Barnaby concluded for the Kanban delivery review meeting.",
+    "terse": "service delivery reveiw how often",
+    "indirect": "I'm setting up the Kanban cadence meetings and wasn't sure if the delivery-focused one is twice weekly or fortnightly; what was the conclusion?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "forum:30222"
+   ],
+   "evidence": [
+    "Keep sprints short (2-3 weeks is usually good)"
+   ],
+   "answer": "2-3 weeks",
+   "wordings": {
+    "question": "What sprint length did nvogel recommend when a vendor is building the app?",
+    "imperative": "Tell me the sprint length suggested for vendor-led development.",
+    "terse": "vendor scrum sprint lenght",
+    "indirect": "We're outsourcing our mobile app to an agency and want to run it iteratively; how long should each iteration be?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "forum:26315"
+   ],
+   "evidence": [
+    "assume that you will lose 20% of your capacity for the current Sprint"
+   ],
+   "answer": "Assume roughly a 20% capacity loss for the current Sprint",
+   "wordings": {
+    "question": "When 20% of the team leaves mid-sprint, what planning assumption did Todd suggest?",
+    "imperative": "Tell me how much capacity Todd said to assume we lose when a fifth of the team leaves.",
+    "terse": "team left mid sprint capacty loss",
+    "indirect": "A couple of people just left my team partway through the iteration; how should I adjust what we expect to get done?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "forum:33253"
+   ],
+   "evidence": [
+    "a more abstract, higher-level Kanban board"
+   ],
+   "answer": "A higher-level board with Backlog, In Development, Ready for Deployment and Deployed columns",
+   "wordings": {
+    "question": "What did I suggest for giving stakeholders visibility into work that's done but not yet deployed?",
+    "imperative": "Pull up what I recommended instead of putting the deploy step on the team's board.",
+    "terse": "visibilty for undeployed done work my answer",
+    "indirect": "The team can't control when releases go to production, but stakeholders still want to see what's waiting; what did I propose?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "forum:28160"
+   ],
+   "evidence": [
+    "you could record the daily sessions and share them with the team"
+   ],
+   "answer": "Record the daily standups and share them via Slack or email",
+   "wordings": {
+    "question": "How did mehdy suggest keeping part-time team members up to date?",
+    "imperative": "Tell me what mehdy's team does so part-timers stay informed.",
+    "terse": "part time members informed standup recrding",
+    "indirect": "Some of my developers only work a couple of days a week and miss what's going on; what practical trick did someone say worked for them?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "forum:31198"
+   ],
+   "evidence": [
+    "I have used Team Gantt"
+   ],
+   "answer": "Iain9688",
+   "wordings": {
+    "question": "Who recommended Team Gantt for a free tool with a tree-like task structure?",
+    "imperative": "Tell me who suggested Team Gantt as a lightweight free PM site.",
+    "terse": "who recomended team gantt",
+    "indirect": "I'm looking for a free tool for a small club's project with nested tasks; who said they'd used one that fits?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "forum:28121"
+   ],
+   "evidence": [
+    "easily sync physical and virtual boards"
+   ],
+   "answer": "Konstantin Kononenko",
+   "wordings": {
+    "question": "Who answered that they joined a company making a tool to sync physical and online boards?",
+    "imperative": "Find who recommended Agile Cards for Jira on the physical vs online board question.",
+    "terse": "who synced physical and jira boards answr",
+    "indirect": "We like sticky notes on the wall but also need Jira; who mentioned working for a vendor that bridges the two?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "forum:29716"
+   ],
+   "evidence": [
+    "Ask the SMEs: the team itself."
+   ],
+   "answer": "Mike Robinson",
+   "wordings": {
+    "question": "Who said to ask the team whether a new major version should be treated as a separate project?",
+    "imperative": "Tell me who answered the question about two major versions being one or two projects.",
+    "terse": "who answerd major version two projects",
+    "indirect": "We're about to start version 2 of our app and I'm unsure whether to report it as its own project; who said the developers should decide?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "forum:34106"
+   ],
+   "evidence": [
+    "BPMN (Business Process Model and Notation)"
+   ],
+   "answer": "Bogdan",
+   "wordings": {
+    "question": "Who explained the difference between a functional specification and a function model using a BPMN example?",
+    "imperative": "Tell me who answered the functional spec versus function model question.",
+    "terse": "who explaned functional spec vs model",
+    "indirect": "I'm writing requirements and someone asked if I'm modelling or just describing needs; who laid out that distinction?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "forum:32935"
+   ],
+   "evidence": [
+    "We're in an automation market."
+   ],
+   "answer": "AnonymousCoward99",
+   "wordings": {
+    "question": "Who asked for real case studies of putting hardware and software engineers on the same Scrum team?",
+    "imperative": "Find who posted the question about mixing mechanical, electrical and software people in one Scrum team.",
+    "terse": "who asked hardware sofware same scrum team",
+    "indirect": "An automation company wanted examples of multidisciplinary teams actually working in practice; who was asking?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "forum:34816"
+   ],
+   "evidence": [
+    "custom created work item types \"Key Performance Area\""
+   ],
+   "answer": "Jacques",
+   "wordings": {
+    "question": "Who asked how to get automatic parent/child relationships between custom work item types in Azure DevOps?",
+    "imperative": "Tell me who posted about custom work item hierarchy in Azure DevOps backlogs.",
+    "terse": "who asked azure devops custom work item hierachy",
+    "indirect": "Someone built KPA and KPI work item types and the + button kept offering Epics instead; who was that?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "forum:31662"
+   ],
+   "evidence": [
+    "uses his daily standup meeting to do his daily workout"
+   ],
+   "answer": "MCW",
+   "wordings": {
+    "question": "Who wrote about a friend who exercises during his daily standup because status reports are useless to him?",
+    "imperative": "Tell me who shared the story about doing pushups during standup.",
+    "terse": "who friend workout during standup",
+    "indirect": "I remember an answer arguing status updates waste most attendees' time, with an anecdote about someone exercising; who wrote it?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "forum:33253"
+   ],
+   "evidence": [
+    "Posted by Thomas Owens on 2021-10-13T11:23:49.593"
+   ],
+   "answer": "October 13, 2021",
+   "wordings": {
+    "question": "When did I answer the question about handling Ready To Deploy in the sprint backlog?",
+    "imperative": "Tell me the date I posted my answer about keeping deployment off the team board.",
+    "terse": "when my ready to deploy answr",
+    "indirect": "I wrote something about not putting things outside the team's control into the Definition of Done; when was that?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "forum:27389"
+   ],
+   "evidence": [
+    "Posted by Mokshi Kalsotra on 2019-10-17T15:39:13.450"
+   ],
+   "answer": "October 17, 2019",
+   "wordings": {
+    "question": "When did Mokshi ask about developers starting on next items after meeting their sprint commitments?",
+    "imperative": "Tell me when the question about developers working ahead while QA finishes was posted.",
+    "terse": "mokshi question date devs work ahaed",
+    "indirect": "There was a question from a team on a six-month release cycle about devs pulling extra work before testers catch up; when was it asked?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "forum:29868"
+   ],
+   "evidence": [
+    "Posted by Anthony on 2020-06-17T15:50:11.507"
+   ],
+   "answer": "June 17, 2020",
+   "wordings": {
+    "question": "When did Anthony ask about writing Given/When/Then criteria for a story about viewing products?",
+    "imperative": "Tell me the date of Anthony's question on GWT acceptance criteria for browsing content.",
+    "terse": "anthony gwt acceptence criteria date",
+    "indirect": "Someone couldn't figure out the 'When' trigger for a shopper just looking at products; when did they post that?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "forum:33649"
+   ],
+   "evidence": [
+    "Posted by Jimmy Detts on 2022-01-23T19:50:15.633"
+   ],
+   "answer": "January 23, 2022",
+   "wordings": {
+    "question": "When did Jimmy Detts ask about grouping tasks in MS Project?",
+    "imperative": "Tell me when the question about regrouping an inherited sub-assembly plan was posted.",
+    "terse": "jimmy detts ms projct question date",
+    "indirect": "Someone inherited a plan where documentation was split away from each sub-assembly; when did they ask about restructuring it?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "forum:30744"
+   ],
+   "evidence": [
+    "Posted by TripeHound on 2020-12-07T11:53:38.863"
+   ],
+   "answer": "December 7, 2020",
+   "wordings": {
+    "question": "When did TripeHound answer about whether to cancel the daily scrum when there's little to discuss?",
+    "imperative": "Tell me the date of TripeHound's answer on keeping the daily scrum.",
+    "terse": "tripehound daily scrum answr date",
+    "indirect": "I liked the argument that quiet developers only speak up if the meeting still happens; when was that posted?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "forum:34690"
+   ],
+   "evidence": [
+    "Posted by nvogel on 2023-02-13T22:27:53.850"
+   ],
+   "answer": "February 13, 2023",
+   "wordings": {
+    "question": "When did nvogel answer the question about moving from waterfall to agile?",
+    "imperative": "Tell me when nvogel posted the answer pointing to the Agile Alliance intro.",
+    "terse": "nvogel waterfal to agile date",
+    "indirect": "Someone said waterfall and agile aren't actually methodologies and recommended delivering every week; when was that written?"
+   }
+  }
+ ]
+}

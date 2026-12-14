@@ -6,13 +6,14 @@
  *   EDEN_GEN_RAW/se-<site>               Stack Exchange dumps (archive.org/details/stackexchange), extracted
  *   EDEN_GEN_RAW/gh-issues.jsonl         huggingface.co/datasets/lewtun/github-issues
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ContextItem } from "@eden/protocol";
 import { Rng } from "../rng";
-import { genDir, itemCount, writeCorpus, type Corpus, type CorpusSource } from "./corpus";
+import { corpusFile, genDir, itemCount, writeCorpus, type Corpus, type CorpusSource } from "./corpus";
 import { enronCorpus } from "./enron";
 import { githubIssuesCorpus, stackExchangeCorpus } from "./public";
+import { corpusIdOf } from "./run";
 import { SPLITS, type Split } from "./splits";
 
 export interface PacketItem {
@@ -75,17 +76,19 @@ if (import.meta.main) {
   if (!raw) throw new Error("set EDEN_GEN_RAW to the directory holding the downloaded datasets");
   const root = genDir();
   mkdirSync(join(root, "packets"), { recursive: true });
-  for (const split of SPLITS) {
-    for (const spec of split.corpora) {
-      const corpus = buildCorpus(raw, spec);
-      writeCorpus(corpus, root);
-      const packet = packetOf(corpus, 40, 2350);
-      const file = join(root, "packets", `${corpus.id.replace(/[^\w.-]+/g, "_")}.json`);
-      writeFileSync(
-        file,
-        JSON.stringify({ corpus: corpus.id, user: corpus.user, split: split.name, items: packet }, null, 1),
-      );
-      console.log(`${split.name}\t${corpus.id}\t${itemCount(corpus)} items\t${file}`);
-    }
+  // Built corpora are kept as they are (`--rebuild` builds every one again): their questions were written from them.
+  const rebuild = process.argv.includes("--rebuild");
+  const pairs = SPLITS.flatMap((split) => split.corpora.map((spec) => ({ split, spec })));
+  for (const { split, spec } of pairs) {
+    if (!rebuild && existsSync(corpusFile(corpusIdOf(spec), root))) continue;
+    const corpus = buildCorpus(raw, spec);
+    writeCorpus(corpus, root);
+    const packet = packetOf(corpus, 40, 2350);
+    const file = join(root, "packets", `${corpus.id.replace(/[^\w.-]+/g, "_")}.json`);
+    writeFileSync(
+      file,
+      JSON.stringify({ corpus: corpus.id, user: corpus.user, split: split.name, items: packet }, null, 1),
+    );
+    console.log(`${split.name}\t${corpus.id}\t${itemCount(corpus)} items\t${file}`);
   }
 }

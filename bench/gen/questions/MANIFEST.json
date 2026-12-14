@@ -68,5 +68,45 @@
   "sha256": "99a37922ee10d7ae7d57be718367df17fa54407cefbce353df176ace854bea27",
   "questions": 20,
   "dropped": 0
+ },
+ "enron_dean-c.json": {
+  "sha256": "b12b0fedc43fc4df4ae4900eb7ae006318d964e5dae339247ec4214f6d878ad1",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_lenhart-m.json": {
+  "sha256": "d2d33970e1e071745d9688215e71d179e2a6558b3b609d2c78491d612dba72f1",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_lokey-t.json": {
+  "sha256": "57d371807ebd341d0cbabf4f2ab0c20222f021534600e179d5482f65310ec87e",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_presto-k.json": {
+  "sha256": "a388580df6397a93f710e6361cf3b5d7669761aa04dedad8d2f4717decd0689c",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_scott-s.json": {
+  "sha256": "0495ad961428f596e8707aca8e2ef1201d2f0678e343e2e070b0c92b1b94f56e",
+  "questions": 20,
+  "dropped": 0
+ },
+ "enron_skilling-j.json": {
+  "sha256": "095f21ce5d699f6165f011aacd8bb64ebd1f8ce70db6fa43e0a0eb38dc45e1b1",
+  "questions": 20,
+  "dropped": 0
+ },
+ "stackexchange_pm.stackexchange.com.json": {
+  "sha256": "bcf573a3fe9c5565895f1e4ba2092f0fe74e747f3ce8254f92ea315e7cf89c43",
+  "questions": 20,
+  "dropped": 0
+ },
+ "stackexchange_writers.stackexchange.com.json": {
+  "sha256": "5c61f3890013c4e59b686fa07b0ef289781da7aa9cad5d5d8eccca308f66899c",
+  "questions": 20,
+  "dropped": 0
  }
 }

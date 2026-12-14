@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:lokey-t",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:117692c622f1eb9b"
+   ],
+   "evidence": [
+    "15,000 Dth/d"
+   ],
+   "answer": "15,000 Dth/d",
+   "wordings": {
+    "question": "What volume did Burlington Resources pick up on the La Maquina to I/B Link capacity deal on Transwestern?",
+    "imperative": "Find the daily volume on Burlington's EOL capacity purchase from La Maquina to the I/B Link.",
+    "terse": "burlington la maquina capcity volume",
+    "indirect": "I'm checking October nominations on TW and need to know how much firm capacity Burlington bought through EnronOnline for that month."
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "lookup",
+   "gold": [
+    "gmail:350b7f1ffdc59cbc"
+   ],
+   "evidence": [
+    "we would have to add at least 1 full time position"
+   ],
+   "answer": "Add at least one full-time position",
+   "wordings": {
+    "question": "What did I say we'd have to do if we were forced to end Jeanette Doll's contract arrangement?",
+    "imperative": "Tell me what I told HR would happen if we had to terminate Jeanette's assignment.",
+    "terse": "what happens if jeanette contrcat ends",
+    "indirect": "HR is pushing again for an end date on our regulatory support contractor; remind me what impact I said losing her would have on staffing."
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "lookup",
+   "gold": [
+    "gmail:89b0e629581e7991"
+   ],
+   "evidence": [
+    "The dial-in number will be 1-877-795-3687 and the passcode is 824390."
+   ],
+   "answer": "1-877-795-3687, passcode 824390",
+   "wordings": {
+    "question": "What was the dial-in number and passcode for the SoCalGas billing conference call?",
+    "imperative": "Pull up the conference bridge number and passcode for the SoCalGas call.",
+    "terse": "socalgas call dialin pascode",
+    "indirect": "I'm about to join the call with the California utility about Transwestern's revised offer and can't remember how to dial in."
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "lookup",
+   "gold": [
+    "gmail:4999ecb4f4cbae42"
+   ],
+   "evidence": [
+    "I raised $200"
+   ],
+   "answer": "$200",
+   "wordings": {
+    "question": "How much did Sandy raise for the American Cancer Society on her breast cancer walk?",
+    "imperative": "Tell me how much money Sandy said she raised on her 5-mile cancer walk.",
+    "terse": "how much sandy raisd cancer walk",
+    "indirect": "My sister did a charity walk in October and I chipped in; what was the total she ended up collecting?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:8389068f5889bb95"
+   ],
+   "evidence": [
+    "$6 million for the United Way"
+   ],
+   "answer": "$6 million including corporate match",
+   "wordings": {
+    "question": "How much did Enron raise in total for the United Way in the last campaign?",
+    "imperative": "Find the grand total Enron employees raised for United Way, including the corporate match.",
+    "terse": "enron united way totl raised",
+    "indirect": "Someone asked me how much our company's charity drive brought in last fall; what was the final number?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:216531fcde77ef10"
+   ],
+   "evidence": [
+    "Decks for Less, owned by Jimmy Turner"
+   ],
+   "answer": "Decks for Less (Jimmy Turner)",
+   "wordings": {
+    "question": "Which company did the Barnes family use to replace their torn-down fence?",
+    "imperative": "Find the name of the fence company Amy Barnes recommended on the neighborhood list.",
+    "terse": "neighbor recomended fence company",
+    "indirect": "I need a new backyard fence and recall a neighbor raving about a small outfit that did theirs in a day; who was it?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:1d44c9067568e92e"
+   ],
+   "evidence": [
+    "JW Marriott across from the Galleria on Westheimer"
+   ],
+   "answer": "JW Marriott across from the Galleria",
+   "wordings": {
+    "question": "Where was the Enron-sponsored Operation Hope evening about September 11th being held?",
+    "imperative": "Tell me the venue for the Operation Hope family evening Enron sponsored.",
+    "terse": "operation hope evening venu",
+    "indirect": "We were thinking of taking the family to that free community talk about coping after 9/11; where do we need to go?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "who",
+   "gold": [
+    "gmail:117692c622f1eb9b"
+   ],
+   "evidence": [
+    "please call Craig Buehler at (713)853-6964"
+   ],
+   "answer": "Craig Buehler",
+   "wordings": {
+    "question": "Who should be called with questions about the Burlington EOL capacity transaction before nominating?",
+    "imperative": "Find who the contact is for questions on the Transwestern EOL deal with Burlington.",
+    "terse": "who to call eol transacton tw",
+    "indirect": "Burlington has a question about their October firm capacity package before they nominate; who handles that?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "who",
+   "gold": [
+    "gmail:29bb4fb319587807"
+   ],
+   "evidence": [
+    "Sorry Teb but I have an appointment with the Sinus Dr."
+   ],
+   "answer": "Shelley Corman",
+   "wordings": {
+    "question": "Who declined my meeting on segmenting and alternate point priorities because of a doctor's appointment?",
+    "imperative": "Tell me who turned down my Friday PGS segmenting meeting.",
+    "terse": "who declind segmenting meeting",
+    "indirect": "I'm trying to remember which colleague couldn't make my January session on alternate point priorities because of a sinus doctor visit."
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "who",
+   "gold": [
+    "gmail:ac87e3175272feef"
+   ],
+   "evidence": [
+    "Tracy Geaccone has suggested (and discussed with Terry West"
+   ],
+   "answer": "Tracy Geaccone",
+   "wordings": {
+    "question": "Who suggested giving the pipelines access to the 2002 Plan in SAP for the corporate cost centers that bill us?",
+    "imperative": "Find who proposed letting the pipelines see the 2002 Plan for corporate charges.",
+    "terse": "who sugested 2002 plan access corporate charges",
+    "indirect": "We're trying to get a FERC breakdown of what corporate bills us; whose idea was it to use the loaded plan data for that?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:404138bafcf2b7e1"
+   ],
+   "evidence": [
+    "I think we should look at getting two proposals on file with the FERC"
+   ],
+   "answer": "Lindy Donoho",
+   "wordings": {
+    "question": "Who proposed filing the OBA cash-out and alternate FT scheduling-by-price tariffs at FERC?",
+    "imperative": "Tell me who pushed for getting the two TW tariff proposals filed to bring in cash.",
+    "terse": "who propsed oba tariff filing",
+    "indirect": "Someone in December wanted TW to file a couple of tariff changes to maximize revenue next year; who was driving that?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:8f94c25ba74c5f71"
+   ],
+   "evidence": [
+    "President Bush nominated Joe T. Kelliher to a post within FERC"
+   ],
+   "answer": "Joe T. Kelliher",
+   "wordings": {
+    "question": "Who did President Bush nominate to a FERC post in October 2001?",
+    "imperative": "Find the name of the person Bush nominated to FERC that Joe Hartsoe passed along.",
+    "terse": "who bush nominatd ferc",
+    "indirect": "I'm updating my notes on the commission's makeup; who was the new nominee our Washington folks told us about?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:ed3125f07d2e171d"
+   ],
+   "evidence": [
+    "Issued a stop work order today subject to citations."
+   ],
+   "answer": "Sheila W. Blake, Code Enforcement",
+   "wordings": {
+    "question": "Who at the city issued the stop work order on the unpermitted remodeling at 2115 Taft?",
+    "imperative": "Tell me who in city code enforcement shut down the work at the Ecclesia property.",
+    "terse": "who isued stop work order taft",
+    "indirect": "Neighbors were upset about unpermitted construction on Taft; which city official actually stepped in?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:dc33c0afabd15831"
+   ],
+   "evidence": [
+    "I live across from the lake and will take pictures in a minute."
+   ],
+   "answer": "Jennifer Welch",
+   "wordings": {
+    "question": "Who offered to take digital pictures of the flooding at Lake Bomar for Hilary?",
+    "imperative": "Find the neighbor who said she'd photograph the standing water on Bomar.",
+    "terse": "who took pitcures lake bomar",
+    "indirect": "Hilary needed photos of the street flooding to take to the council office; which neighbor living right there volunteered?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "when",
+   "gold": [
+    "gmail:afcf7d3562a1ed51"
+   ],
+   "evidence": [
+    "How about 2:30?  I'll come to you if that time is okay."
+   ],
+   "answer": "2:30 (Jan 17, 2002)",
+   "wordings": {
+    "question": "What time did Shelley suggest for us to meet before the segmenting meeting?",
+    "imperative": "Tell me the time Shelley Corman proposed for our pre-meeting visit.",
+    "terse": "shelley meetng time alt pt priorities",
+    "indirect": "Shelley can't make my Friday session and offered to come by my office beforehand; what time did she say?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "when",
+   "gold": [
+    "gmail:89b0e629581e7991"
+   ],
+   "evidence": [
+    "Tuesday, January 8, from 3-4 our time"
+   ],
+   "answer": "Tuesday, January 8, 3-4 pm",
+   "wordings": {
+    "question": "When was the conference call with SoCalGas about Transwestern's revised offer scheduled?",
+    "imperative": "Find the date and time of the SoCalGas billing call.",
+    "terse": "socalgas billng call when",
+    "indirect": "Greg Healy's people wanted to talk through our proposal with their lawyer; what day and time did Maria set up?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:a5d413772f370eea"
+   ],
+   "evidence": [
+    "ending at 8:00AM CST on November 20"
+   ],
+   "answer": "8:00 AM CST, November 20, 2001",
+   "wordings": {
+    "question": "When does the savings plan transition blackout end?",
+    "imperative": "Tell me when access to our 401(k) funds is restored after the administrator change.",
+    "terse": "savings plan lockout end dat",
+    "indirect": "I want to move money out of company stock in my retirement account; when can I get at it again?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:6acab2fafbe1abf2"
+   ],
+   "evidence": [
+    "Today 4:00-7:00"
+   ],
+   "answer": "Oct 9, 2001, 4:00-7:00 at Ninfa's Allen Center",
+   "wordings": {
+    "question": "When was Larry Fenstad's retirement party?",
+    "imperative": "Find the time of Larry Fenstad's retirement send-off.",
+    "terse": "larry fenstad retirment party time",
+    "indirect": "A longtime colleague was retiring and there was a get-together at Ninfa's; what time did it run?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:37ea675502a9651e"
+   ],
+   "evidence": [
+    "Saturday, October 27, 7 am to noon"
+   ],
+   "answer": "Saturday, October 27, 2001, 7 am-noon",
+   "wordings": {
+    "question": "When is the Neartown community garage sale?",
+    "imperative": "Tell me the date and hours of the neighborhood garage sale.",
+    "terse": "neartown garage sael date",
+    "indirect": "I want to clear out the garage before the holidays and heard the neighborhood is doing a group sale; which day is it?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:fe29e1a631a3e4b0"
+   ],
+   "evidence": [
+    "The public meeting will be October 11 (Thursday next week)"
+   ],
+   "answer": "Thursday, October 11, 2001",
+   "wordings": {
+    "question": "When was the FERC public meeting that Janet sent the agenda for?",
+    "imperative": "Find the date of the Commission's open meeting with the operational flow order discussion.",
+    "terse": "ferc comission meeting date october",
+    "indirect": "I want to listen in when the regulators discuss pipeline operational flow orders; which day is that on?"
+   }
+  }
+ ]
+}

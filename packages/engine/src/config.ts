@@ -849,7 +849,10 @@ export interface EngineConfig {
    * Phrasing expansion on explicit asks (D2029): each content word of the question stands for one OR-group — the
    * index's terms sharing its stem plus its phrasing family (`ASK_FAMILY`) — and coverage is counted per group at
    * its rarest variant's idf. Explicit `ask` calls only; the engine's own reader-push reads keep exact words, so the
-   * proactive false-fire rate is untouched.
+   * proactive false-fire rate is untouched. Off in the default since D2359: on blind questions about held-out people
+   * the union's 48-item shortlist, chosen before coverage is counted per group, let items matching many variants of
+   * one word crowd out those matching many of the question's words (dev cited +7.6 on two source kinds, test +2.0
+   * off).
    */
   askExpand: boolean;
   /**
@@ -1354,7 +1357,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   intentWeight: 1,
   intentSeats: 1,
   requestGloss: true,
-  askExpand: true,
+  askExpand: false,
   askReader: true,
   askReaderPool: 15,
   askReaderWaitMs: 2_500,

@@ -1,0 +1,345 @@
+{
+ "corpus": "enron:presto-k",
+ "questions": [
+  {
+   "id": "q01",
+   "kind": "lookup",
+   "gold": [
+    "gmail:a50ed6daff121239"
+   ],
+   "evidence": [
+    "invoiced in February for $5750 (1/4 of annual dues of $23,000)"
+   ],
+   "answer": "$5,750 (quarter of $23,000 annual dues)",
+   "wordings": {
+    "question": "How much was EPMI going to be invoiced for its Florida reliability council dues if we didn't withdraw?",
+    "imperative": "Tell me the dollar amount of the FRCC dues invoice EPMI was about to get.",
+    "terse": "frcc dues invioce amount",
+    "indirect": "I'm deciding whether to stay in that Florida power group; what were we about to be billed?"
+   }
+  },
+  {
+   "id": "q02",
+   "kind": "who",
+   "gold": [
+    "gmail:a50ed6daff121239"
+   ],
+   "evidence": [
+    "Dick Basford (formerly, a consultant for Enron on Florida matters)"
+   ],
+   "answer": "Dick Basford",
+   "wordings": {
+    "question": "Who recommended that EPMI drop out of the FRCC before the next dues bill?",
+    "imperative": "Find out who called Christi suggesting we withdraw from FRCC.",
+    "terse": "who said withdraw frcc membrship",
+    "indirect": "Someone outside the company advised us to quit the Florida council rather than skip paying. Who was that?"
+   }
+  },
+  {
+   "id": "q03",
+   "kind": "when",
+   "gold": [
+    "gmail:295f32d813e1f6b9"
+   ],
+   "evidence": [
+    "begin regional transmission operations on December 15, 2001"
+   ],
+   "answer": "December 15, 2001",
+   "wordings": {
+    "question": "When did FERC approve MISO to start its regional transmission operations?",
+    "imperative": "Tell me the start date FERC approved for MISO's transmission functions.",
+    "terse": "miso transmision start date",
+    "indirect": "I need to know when we can start taking service under the Midwest ISO's tariff. When do they go live?"
+   }
+  },
+  {
+   "id": "q04",
+   "kind": "when",
+   "gold": [
+    "gmail:31fc89ec336a7842"
+   ],
+   "evidence": [
+    "the end of PJM's business day on Tuesday, November 27, 2001"
+   ],
+   "answer": "Tuesday, November 27, 2001 (end of PJM business day)",
+   "wordings": {
+    "question": "By when did Enron have to pay the overdue PJM bill to avoid being declared in default?",
+    "imperative": "Tell me the deadline PJM gave us to cure the payment breach.",
+    "terse": "pjm overdue bil deadline",
+    "indirect": "We were about to get locked out of the PJM markets over an unpaid invoice. What was the cutoff?"
+   }
+  },
+  {
+   "id": "q05",
+   "kind": "lookup",
+   "gold": [
+    "gmail:904d36de6af76063"
+   ],
+   "evidence": [
+    "they can either pay us the $1.2 million or we'll plan on delivering in January"
+   ],
+   "answer": "$1.2 million (or deliver in January)",
+   "wordings": {
+    "question": "How much did Carl Tricoli say Wisconsin would have to pay us instead of taking January delivery?",
+    "imperative": "Pull up the amount Carl said WEPCo could pay us in lieu of delivery.",
+    "terse": "wisconsin payout amount 2002 purchse",
+    "indirect": "I called the Wisconsin utility's offer a joke; what figure did Carl end up telling them to pay?"
+   }
+  },
+  {
+   "id": "q06",
+   "kind": "lookup",
+   "gold": [
+    "gmail:062cd6a842dc6c06"
+   ],
+   "evidence": [
+    "I cleaned out your office today and have you set up in 6102"
+   ],
+   "answer": "Office 6102",
+   "wordings": {
+    "question": "Which office number did TJ set me up in after the move?",
+    "imperative": "Tell me the office number my assistant moved me into.",
+    "terse": "my new ofice number",
+    "indirect": "There was confusion about whether I got the office I picked on six. Where did I end up?"
+   }
+  },
+  {
+   "id": "q07",
+   "kind": "lookup",
+   "gold": [
+    "gmail:936070900fb36ea7"
+   ],
+   "evidence": [
+    "sell 5,000 DIS @ 23.25"
+   ],
+   "answer": "Sell 5,000 Disney shares at $23.25",
+   "wordings": {
+    "question": "What were the terms of my open good-till-cancelled Disney order at PaineWebber?",
+    "imperative": "Find the size and price of the Disney sell order my broker asked about.",
+    "terse": "disney sell ordr price",
+    "indirect": "My broker wanted to know if I still wanted that standing sell order on Disney. What was it for?"
+   }
+  },
+  {
+   "id": "q08",
+   "kind": "lookup",
+   "gold": [
+    "gmail:f5335b5500113457"
+   ],
+   "evidence": [
+    "I would like a fixed monthly premium in addition to the wider bid/offer"
+   ],
+   "answer": "A fixed monthly premium plus a wider bid/offer",
+   "wordings": {
+    "question": "What did I ask for in return for giving Refco access to our East Power markets?",
+    "imperative": "Tell me what compensation I wanted from Refco for market access.",
+    "terse": "refco acess terms east power",
+    "indirect": "John Cummings is pitching the futures broker deal again; what did I say I wanted out of it?"
+   }
+  },
+  {
+   "id": "q09",
+   "kind": "lookup",
+   "gold": [
+    "gmail:a381e6a73743a435"
+   ],
+   "evidence": [
+    "he does have an interest to buy 100MW, Dec'01, into GTC, 7x24"
+   ],
+   "answer": "100MW for Dec '01 into GTC, 7x24 (or 5x16)",
+   "wordings": {
+    "question": "What did Billy Braddock say Oglethorpe was interested in buying?",
+    "imperative": "Pull up the volume and term Oglethorpe wanted to buy.",
+    "terse": "oglethorp buy interest mw",
+    "indirect": "Billy asked if we'd offer to that Georgia co-op. What exactly were they looking for?"
+   }
+  },
+  {
+   "id": "q10",
+   "kind": "lookup",
+   "gold": [
+    "gmail:f4ac75c31445f13f"
+   ],
+   "evidence": [
+    "Yes - Power Risk Management is more appropriate"
+   ],
+   "answer": "Power Risk Management",
+   "wordings": {
+    "question": "How did I say URM should be categorized in the EWS SAP hierarchy?",
+    "imperative": "Tell me which category I chose for URM.",
+    "terse": "urm categry for sap",
+    "indirect": "Rogers and Tobey were sorting profit centers for the new hierarchy. What classification did I back?"
+   }
+  },
+  {
+   "id": "q11",
+   "kind": "who",
+   "gold": [
+    "gmail:a75d4d2e36d0d0e6"
+   ],
+   "evidence": [
+    "Suarez is high on him."
+   ],
+   "answer": "John Suarez",
+   "wordings": {
+    "question": "Who recommended the ex-Goldman oil trader from London as a candidate for my group?",
+    "imperative": "Find who put forward the EBS candidate wanting to come over from London.",
+    "terse": "who reccomended london candidate",
+    "indirect": "Louise said he's bright and aggressive and worth getting. Who brought him to me in the first place?"
+   }
+  },
+  {
+   "id": "q12",
+   "kind": "who",
+   "gold": [
+    "gmail:f41a47d924c55a2f"
+   ],
+   "evidence": [
+    "So the scoop is He is Average."
+   ],
+   "answer": "Louise Kitchen",
+   "wordings": {
+    "question": "Who gave me the verdict that Enrico Bauli was only average?",
+    "imperative": "Tell me who checked Enrico Bauli's reputation with Marcello.",
+    "terse": "who said enrico bauli averge",
+    "indirect": "I passed on a London trader after someone got the back-channel reference. Who did that for me?"
+   }
+  },
+  {
+   "id": "q13",
+   "kind": "who",
+   "gold": [
+    "gmail:ac04c05eee48ae83"
+   ],
+   "evidence": [
+    "Eric Saibi will come over from ERCOT and run the cash books in the SE."
+   ],
+   "answer": "Eric Saibi",
+   "wordings": {
+    "question": "Who did I say would move over from ERCOT to run the Southeast cash books?",
+    "imperative": "Name the person taking over the SE cash books.",
+    "terse": "who runs se cash boks",
+    "indirect": "Louise was pushing Marcello for a desk. Who did I already have lined up for the Southeast cash trading?"
+   }
+  },
+  {
+   "id": "q14",
+   "kind": "who",
+   "gold": [
+    "gmail:bf57ffd90d3a887d"
+   ],
+   "evidence": [
+    "I am OK with granting Michelle Cisneros access"
+   ],
+   "answer": "Michelle Cisneros",
+   "wordings": {
+    "question": "Whom did I approve for access to the Enpower database for power curves?",
+    "imperative": "Find who I granted Enpower pricing access to.",
+    "terse": "who got enpower acces",
+    "indirect": "Someone in Financial Trading needed our East and West curves for an earnings model. Who did I sign off on?"
+   }
+  },
+  {
+   "id": "q15",
+   "kind": "who",
+   "gold": [
+    "gmail:aad2759b009ed468"
+   ],
+   "evidence": [
+    "To: Greg Wolfe <greg.wolfe@enron.com>"
+   ],
+   "answer": "Greg Wolfe",
+   "wordings": {
+    "question": "Who did I forward my brother Darrin's resume and cover letter to?",
+    "imperative": "Tell me who received my brother's resume from me.",
+    "terse": "who got my brothers resum",
+    "indirect": "My brother keeps asking if anyone saw his application. Who did I send it to?"
+   }
+  },
+  {
+   "id": "q16",
+   "kind": "who",
+   "gold": [
+    "gmail:8965bff28c7a48d3"
+   ],
+   "evidence": [
+    "To: Russell Ballato <russell.ballato@enron.com>"
+   ],
+   "answer": "Russell Ballato",
+   "wordings": {
+    "question": "Who did I tell to stay after trading until the risk calcs were done and take over the ERCOT books?",
+    "imperative": "Find who I made the deal with about staying late for risk calcs.",
+    "terse": "who calcs ercot boks nights",
+    "indirect": "Somebody agreed to stick around in the evenings to fix the risk process. Who was it?"
+   }
+  },
+  {
+   "id": "q17",
+   "kind": "when",
+   "gold": [
+    "gmail:7df032747fb08737"
+   ],
+   "evidence": [
+    "Tuesday, October 16, 2001"
+   ],
+   "answer": "Tuesday, October 16, 2001 (6:00 p.m.)",
+   "wordings": {
+    "question": "When was the ENA trading track dinner at Grappino's?",
+    "imperative": "Tell me the date of the trading track dinner.",
+    "terse": "trading track dinnr date",
+    "indirect": "I need to block my calendar for that dinner with the trading program folks. What day was it?"
+   }
+  },
+  {
+   "id": "q18",
+   "kind": "when",
+   "gold": [
+    "gmail:fda6bd9a7320bab3"
+   ],
+   "evidence": [
+    "From 4:00 - 8:00 p.m., Trizechan Properties has scheduled a shutdown"
+   ],
+   "answer": "Saturday Oct 27, 2001, 4:00-8:00 p.m.",
+   "wordings": {
+    "question": "When was the power shutdown at 3 Allen Center scheduled?",
+    "imperative": "Find the time of the electrical shutdown at 3 Allen Center.",
+    "terse": "3 allen center powr outage time",
+    "indirect": "I might need to get into the building that weekend; when was the electricity going to be off?"
+   }
+  },
+  {
+   "id": "q19",
+   "kind": "when",
+   "gold": [
+    "gmail:72e07afdfa143cf6"
+   ],
+   "evidence": [
+    "Can he come over to our trading floor around 11:00 am?"
+   ],
+   "answer": "Around 11:00 am",
+   "wordings": {
+    "question": "What time did I suggest Erik Fabrikant come by the trading floor?",
+    "imperative": "Tell me the time I proposed for Erik Fabrikant's visit.",
+    "terse": "erik fabrikant visit tme",
+    "indirect": "A UBS colleague's client's son is coming for an informational chat. What time did I tell them?"
+   }
+  },
+  {
+   "id": "q20",
+   "kind": "when",
+   "gold": [
+    "gmail:6262e819f2406633"
+   ],
+   "evidence": [
+    "I need to know by mid-week, if possible."
+   ],
+   "answer": "By mid-week",
+   "wordings": {
+    "question": "By when did I need John Suarez's decision on joining East Power?",
+    "imperative": "Tell me the deadline I gave John Suarez to decide.",
+    "terse": "suarez decison deadline east power",
+    "indirect": "John wanted a couple of days to talk to his bosses before moving over. How long did I give him?"
+   }
+  }
+ ]
+}
