@@ -1258,7 +1258,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // topic: a company, a place or a project it names counts), each checked against the item's terms in the index, so
     // a tie by a person's name alone can be told from one by what the request is about.
     let topic: number[] = [];
-    const people = this.config.quietNameOnly ? this.peopleOf(s, cue) : [];
+    const people = this.peopleOf(s, cue);
     if (people.length > 0) {
       const inNames = new Set<number>();
       // The people as expanded (D2094) stay name words too: a co-surname's other part ("sara" of "sara webb",
