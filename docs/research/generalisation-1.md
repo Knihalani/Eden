@@ -132,3 +132,21 @@ address read as no one. Paired against D2352:
 
 Totals after: dev cited 55.0, answered 48.8; test cited 50.1, answered 47.2. Fifty test asks are better and one is
 worse. The worst-wording score did not move: the indirect wording, which retrieval misses, sets it.
+
+## Correction: the harness clock (D2354)
+
+The harness asked a corpus's 80 questions at one frozen instant. A forum is larger than the 3,000-item copy, so Eden
+searches it live for older posts, and those searches draw on a per-minute call budget that only time refills: after
+the first few questions every live search answered `limited`. Questions now come a simulated minute apart with a sync
+tick between. The engine did not change; the comparisons above were paired on one harness and stand, but their
+absolute forum numbers were too low. Re-read on the D2353 tree:
+
+|             | cited before | cited after | answered after |
+| ----------- | ------------ | ----------- | -------------- |
+| dev forum   | 32.5         | 48.8        | 50.0           |
+| dev mail    | 60.6         | 60.6        | 52.2           |
+| test forum  | 30.7         | 43.9        | 42.7           |
+| test issues | 58.8         | 58.8        | 46.3           |
+| test mail   | 55.2         | 55.0        | 53.2           |
+
+Totals: dev cited 58.3, answered 51.7; test cited 52.9, answered 50.1. Future comparisons are against `clock-all`.

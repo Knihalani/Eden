@@ -8,6 +8,7 @@
  *   --fresh                  stop the sync at the first warm copy instead of a settled one
  *   --search-only            no Eden: each source's own search, top five items whole (the reference arm)
  *   --config JSON            engine config overrides (an ablation: '{"contactLane":false}')
+ *   --embed URL,MODEL        the dense lane over an OpenAI-compatible embeddings endpoint (EDEN_EMBED_MODEL's)
  *   --out NAME               writes EDEN_GEN_DIR/runs/NAME.json (default: the split and serve)
  *
  * Corpora are read from EDEN_GEN_DIR (`gen:build` writes them); questions from bench/gen/questions.
@@ -46,7 +47,13 @@ export async function runCorpus(
   corpus: Corpus,
   set: QuestionSet,
   split: string,
-  options: { serve: "default" | "mcp"; fresh: boolean; config?: Record<string, unknown>; searchOnly?: boolean },
+  options: {
+    serve: "default" | "mcp";
+    fresh: boolean;
+    config?: Record<string, unknown>;
+    searchOnly?: boolean;
+    embed?: { baseUrl: string; model: string };
+  },
 ): Promise<{ rows: Row[]; copy: Record<string, number> }> {
   const serveOf = (kind: string): Serve => {
     if (options.serve === "mcp") return "mcp";
@@ -57,6 +64,7 @@ export async function runCorpus(
     serve: (s) => serveOf(s.kind),
     fresh: options.fresh,
     ...(options.config ? { config: options.config } : {}),
+    ...(options.embed ? { embed: options.embed } : {}),
   });
   const resolver = new Resolver(corpus);
   const sourceKind = corpus.sources.map((s) => s.kind).join("+");
@@ -209,11 +217,14 @@ if (import.meta.main) {
       fresh: { type: "boolean", default: false },
       "search-only": { type: "boolean", default: false },
       config: { type: "string" },
+      embed: { type: "string" },
       out: { type: "string" },
     },
   });
   const serve = values.serve === "mcp" ? "mcp" : "default";
   const config = values.config ? (JSON.parse(values.config) as Record<string, unknown>) : undefined;
+  const [baseUrl, model] = (values.embed ?? "").split(",");
+  const embed = baseUrl && model ? { baseUrl, model } : undefined;
   const splits = SPLITS.filter((s) => values.split === "all" || s.name === values.split);
   if (splits.length === 0) throw new Error("--split is dev, test or all");
   const rows: Row[] = [];
@@ -226,6 +237,7 @@ if (import.meta.main) {
         searchOnly: values["search-only"]!,
         serve,
         fresh: values.fresh!,
+        ...(embed ? { embed } : {}),
         ...(config ? { config } : {}),
       });
       rows.push(...got.rows);

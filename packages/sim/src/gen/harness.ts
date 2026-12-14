@@ -13,9 +13,9 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ContextPartner, ItemCache } from "@eden/engine";
+import { ContextPartner, ItemCache, SemanticIndex } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
+import { Budget, LocalEmbedder } from "@eden/llm";
 import type { AskResponse, ContextItem, Scope } from "@eden/protocol";
 import { McpSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
 import type { Corpus, CorpusSource, SourceKind } from "./corpus";
@@ -188,6 +188,9 @@ export interface Harness {
  * Builds the local partner over a corpus and runs its background sync until the copy stops growing (`ticks` at most,
  * a simulated minute each): a user who has had Eden running for a while. `fresh` stops at the first warm copy instead.
  */
+/** The simulated time between two questions. */
+const ASK_GAP_MS = 60_000;
+
 export async function openHarness(
   corpus: Corpus,
   options: {
@@ -195,12 +198,15 @@ export async function openHarness(
     ticks?: number;
     fresh?: boolean;
     config?: Record<string, unknown>;
+    /** An OpenAI-compatible embeddings endpoint: the dense lane eden-local wires when `EDEN_EMBED_MODEL` is set. */
+    embed?: { baseUrl: string; model: string };
   } = {},
 ): Promise<Harness> {
   const serve = options.serve ?? defaultServe;
   const sources: Source[] = corpus.sources.map((s) => (serve(s) === "mcp" ? mcpSource(s) : new FirstPartySource(s)));
   const clock = { at: corpus.now };
   const now = () => clock.at;
+  const semantic = options.embed ? new SemanticIndex(new LocalEmbedder(options.embed)) : undefined;
   const partner = new ContextPartner({
     sources: async () => sources,
     sourceMap: new SourceMap(":memory:"),
@@ -210,19 +216,28 @@ export async function openHarness(
     // Local mode's own default (main.ts: `{ compactAsk: true }` when no EDEN_ENGINE_CONFIG is set, D2310).
     config: { compactAsk: true, ...options.config },
     now,
+    ...(semantic ? { semantic } : {}),
   });
   const scope: Scope = { tenantId: "gen", userId: corpus.id };
   await partner.observe({ ...scope, sessionId: "gen-start", at: now(), kind: "session_start", agent: "gen" });
   const sync = partner.sync!;
   await settle(sync, scope, clock, options);
+  // Every synced item embedded before the first question, as on a copy that has had time to settle.
+  await semantic?.idle(scope);
   const progress = sync.progress()[0];
   const copy = Object.fromEntries(Object.entries(progress?.sources ?? {}).map(([k, v]) => [k, v.items]));
   let n = 0;
   return {
     scope,
     copy,
-    ask: (question, maxItems) =>
-      partner.ask({ ...scope, sessionId: `gen-${n++}`, question, ...(maxItems ? { maxItems } : {}) }),
+    // Each question a simulated minute after the last, the sync ticking as eden-local's timer does: asked at one
+    // frozen instant, eighty questions drained the per-minute source-call budget (`syncCallsPerMin`) that real time
+    // refills, and every live search after the first few answered "limited".
+    ask: async (question, maxItems) => {
+      clock.at += ASK_GAP_MS;
+      await sync.tick();
+      return partner.ask({ ...scope, sessionId: `gen-${n++}`, question, ...(maxItems ? { maxItems } : {}) });
+    },
     close: async () => {
       partner.stopSync();
       for (const s of sources) await s.close?.();
