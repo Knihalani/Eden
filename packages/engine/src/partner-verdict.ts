@@ -765,13 +765,24 @@ const itemRefs = (item: ContextItem): Set<string> => (itemFeatures(item).refs ??
 const itemYears = (item: ContextItem): Set<number> =>
   (itemFeatures(item).years ??= new Set((itemText(item).match(YEARS) ?? []).map(Number)));
 
+/** A name word as a pair compares it: lower case, possessive folded, its leading letters ("Stark-like" → "stark"). */
+const nameWord = (w: string): string => {
+  const bare = w.toLowerCase().replace(/['’]s?$/, "");
+  return /^[\p{L}'’]+/u.exec(bare)?.[0] ?? bare;
+};
+
+/** The years of the days a request resolved to. */
+const dayYears = (cue: Cue): number[] =>
+  [...(cue.time?.days ?? [])].map((d) => Number(d.slice(0, 4)) || 0).filter((y) => y > 0);
+
 /**
  * The year a request speaks from: a year it names, else the year of a day it names — never later than now, since a
  * day ahead does not make this year's items last year's. A request naming no year or day has no reference year:
  * most facts are written in a past year, so an undated request must not declare them stale. An item dated only
- * earlier is last year's look-alike, not what the request means (D1970).
+ * earlier is last year's look-alike, not what the request means (D1970). `days` false (`dayYearFloor` off, D2360):
+ * only a year the request names counts.
  */
-export function requestYear(cue: Cue): number | null {
+export function requestYear(cue: Cue, days = true): number | null {
   // A 19xx/20xx number that prices something is no year the request names ("£1,950" is an amount — the same
   // money context `idNumbers` drops). No preposition filter: "at 2023" and "by 2023" name years as readily as
   // clock times, and a spurious year only weakens the floor where a dropped one loses records.
@@ -782,10 +793,7 @@ export function requestYear(cue: Cue): number | null {
     if (/[£$€]\s*$/.test(before) || /\b(?:GBP|USD|EUR)\s*$/i.test(before)) continue;
     named.push(Number(m[0]));
   }
-  for (const d of cue.time?.days ?? []) {
-    const y = Number(d.slice(0, 4)) || 0;
-    if (y > 0) named.push(y);
-  }
+  if (days) named.push(...dayYears(cue));
   if (named.length === 0) return null; // no year or day named: nothing to be stale against
   // The earliest year named is the look-alike floor: a request that names two years asks across them both —
   // "how did 2023 compare with 2024" wants the earlier side's records, not 2024's alone (D2061). A day ahead
@@ -2477,7 +2485,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const have = itemRefs(x.item);
       if (have.size > 0 && ![...want].some((n) => have.has(n))) return true;
     }
-    const ref = requestYear(cue);
+    const ref = requestYear(cue, this.config.dayYearFloor);
     if (ref !== null) {
       const years = itemYears(x.item);
       if (years.size > 0 && Math.max(...years) < ref) return true;
@@ -2506,7 +2514,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (w.length < 2) continue;
       const key = w[0]!.toLowerCase();
       const entry = pairs.get(key) ?? { first: w[0]!, seconds: new Set<string>() };
-      entry.seconds.add(w[1]!.toLowerCase().replace(/['’]s?$/, ""));
+      // The name's own letters: "Stark-like" in "an Arya Stark-like heroine" is Arya Stark, and the title's
+      // "Arya Stark" is no look-alike of it (D2360).
+      entry.seconds.add(nameWord(w[1]!));
       pairs.set(key, entry);
     }
     for (const { first, seconds } of pairs.values()) {
@@ -2516,7 +2526,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // The name pair reads letters alone: a file item's title carries its extension ("Lunch with Priya
       // Raman.md"), and the dot once read into the surname — "raman.md" never matches the request's "raman",
       // so the very event the request acts on was judged its own look-alike and dropped.
-      const second = other[1]!.toLowerCase().replace(/['’]s?$/, "");
+      const second = nameWord(other[1]!);
       if (!seconds.has(second)) return true;
     }
     // A thing a forwarded document declares a named party's, when the request claims that thing for the

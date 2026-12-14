@@ -856,6 +856,39 @@ export interface EngineConfig {
    */
   askExpand: boolean;
   /**
+   * The share of a lookup's lexical score taken from the shortlist's own BM25 score (normalised by the shortlist's
+   * best), the rest idf-weighted coverage. 0.5 in the default since D2360: coverage alone counts neither how often
+   * an item says a word nor where, so a long item holding every common word outranked the short one about the
+   * rare word. 0: coverage alone, as before.
+   */
+  askLexBlend: number;
+  /**
+   * The day a request resolves to also sets the year floor `contradicts` reads (D1970): an item dated only in
+   * earlier years is a look-alike. Off in the default since D2360: a bare "the 27th" resolves into the current
+   * month, and the floor then dropped every record of the past the question was about, the whole pool at times.
+   * A year the request names still sets the floor.
+   */
+  dayYearFloor: boolean;
+  /**
+   * Lab (D2361): the explicit ask merges its lexical order with the dense lane's by reciprocal rank (this is the
+   * fusion's k), cosine kept out of the lexical score. 0 in the default: dense hits within the leader's cosine band
+   * lead the pool, and cosine competes inside the score.
+   */
+  denseFusion: number;
+  /**
+   * The ask's entity discipline (D2216): where no model judgment reads the pool, the candidates holding the
+   * request's entity lead it in their order, ahead of every other candidate. Off in the default since D2360: on
+   * blind questions a capitalised place or common word ("Texas", "Lisa") is the entity, and its class led
+   * whatever it shared with the question.
+   */
+  entityLead: boolean;
+  /**
+   * The bulk demotion's engagement prong (D2346): a sender the user never wrote to, writing three times or more, is
+   * read as bulk. Off in the default since D2360: in a work mailbox the colleague or list the user only reads is
+   * most of the mail, and the answers with it. The mailbox's own bulk classification still demotes.
+   */
+  engagementBulk: boolean;
+  /**
    * The ask-time model reader (D95, `reader.ts`): for an `ask` about an action, one budgeted model call reads the top
    * `askReaderPool` candidates the ask already ranked (compact, redacted, fenced as data) and says which would block,
    * limit or change the request, or show it done; those lead the answer, each with a short bearing, and the usual
@@ -1358,6 +1391,11 @@ export const DEFAULT_CONFIG: EngineConfig = {
   intentSeats: 1,
   requestGloss: true,
   askExpand: false,
+  askLexBlend: 0.5,
+  dayYearFloor: false,
+  denseFusion: 0,
+  entityLead: false,
+  engagementBulk: false,
   askReader: true,
   askReaderPool: 15,
   askReaderWaitMs: 2_500,

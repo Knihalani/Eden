@@ -245,7 +245,7 @@ describe("the enumeration roster's scan (D2324)", () => {
     src.addContact("june", "June Park", "june@example.com", T0 - 1.5 * HOUR);
     src.addInbound("one", T0 - HOUR);
     src.addInbound("two", T0);
-    const { p, user, advance } = await verifySetup(src);
+    const { p, user, advance } = await verifySetup(src, { askExpand: true });
     const ask = () =>
       p.ask({
         ...user,

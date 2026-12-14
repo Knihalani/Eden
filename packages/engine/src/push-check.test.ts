@@ -977,7 +977,8 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
   test("a late check's named look-alike stays out, as the in-time push's rules keep it out (review, D2082)", async () => {
     const dead = item("dead", "Cancelled: Harlow venue booking", "The Harlow venue booking was cancelled.", 1);
     const slow = slowSays(["Cancelled: Harlow venue booking", "Harlow venue"]);
-    const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow, [], [...ITEMS, dead]);
+    // The entity discipline the in-time path reads (off in the default since D2360).
+    const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10, entityLead: true }, slow, [], [...ITEMS, dead]);
     expect(await handed(partner)).toEqual(["mail:plain", "mail:dated"]);
     await sleep(120);
     const got = partner.takePending(ref).find((x) => x.reason.startsWith("candidates:"));

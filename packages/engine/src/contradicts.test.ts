@@ -20,6 +20,8 @@ const partner = () =>
     budget: new Budget(),
     model: null,
     now: () => T0,
+    // The resolved day's year floor under test (off in the default since D2360).
+    config: { dayYearFloor: true },
   });
 
 const item = (ref: string, title: string, text: string): ContextItem => ({

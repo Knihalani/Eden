@@ -1,3 +1,4 @@
+import type { EngineConfig } from "./config";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { Source } from "@eden/sources";
@@ -9,7 +10,7 @@ export const HOUR = 3_600_000;
 export const T0 = Date.UTC(2026, 10, 2, 9);
 
 /** A warmed partner watching one notifying source, with a clock tests move themselves. */
-export async function verifySetup(src: Source) {
+export async function verifySetup(src: Source, config: Partial<EngineConfig> = {}) {
   let clock = T0;
   const p = new ContextPartner({
     sources: async () => [src],
@@ -27,6 +28,7 @@ export async function verifySetup(src: Source) {
       syncPollPageSize: 1,
       syncCallsPerMin: 600,
       verifyDelivery: true,
+      ...config,
     },
   });
   const user = { tenantId: "t1", userId: "u1" };

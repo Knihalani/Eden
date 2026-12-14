@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ContextPartner, ItemCache, SemanticIndex } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { Budget, LocalEmbedder } from "@eden/llm";
+import { Budget, LocalEmbedder, StaticEmbedder, type Embedder } from "@eden/llm";
 import type { AskResponse, ContextItem, Scope } from "@eden/protocol";
 import { McpSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
 import type { Corpus, CorpusSource, SourceKind } from "./corpus";
@@ -184,6 +184,8 @@ export interface Harness {
   /** Lab probes only: the partner and its cache, to read a lookup's stages. */
   partner: ContextPartner;
   cache: ItemCache;
+  /** The harness's simulated clock. */
+  now(): number;
   close(): Promise<void>;
 }
 
@@ -194,6 +196,22 @@ export interface Harness {
 /** The simulated time between two questions. */
 const ASK_GAP_MS = 60_000;
 
+/** The dense lane's embedder the options name: an in-process table, an endpoint, or none. */
+function embedderOf(options: {
+  embed?: { baseUrl: string; model: string };
+  staticEmbed?: string;
+}): Embedder | undefined {
+  if (options.staticEmbed) return new StaticEmbedder({ dir: options.staticEmbed });
+  return options.embed ? new LocalEmbedder(options.embed) : undefined;
+}
+
+/** The dense lane over that embedder, holding `denseWindow` items per user when set. */
+function denseOf(options: Parameters<typeof embedderOf>[0] & { denseWindow?: number }): SemanticIndex | undefined {
+  const embedder = embedderOf(options);
+  if (!embedder) return undefined;
+  return new SemanticIndex(embedder, options.denseWindow ? { maxItemsPerUser: options.denseWindow } : {});
+}
+
 export async function openHarness(
   corpus: Corpus,
   options: {
@@ -203,14 +221,20 @@ export async function openHarness(
     config?: Record<string, unknown>;
     /** An OpenAI-compatible embeddings endpoint: the dense lane eden-local wires when `EDEN_EMBED_MODEL` is set. */
     embed?: { baseUrl: string; model: string };
+    /** A model2vec directory: the in-process static embedder (D2361) in place of an endpoint. */
+    staticEmbed?: string;
+    /** Items per user the dense lane holds (the semantic index's own default when unset). */
+    denseWindow?: number;
   } = {},
 ): Promise<Harness> {
   const serve = options.serve ?? defaultServe;
   const sources: Source[] = corpus.sources.map((s) => (serve(s) === "mcp" ? mcpSource(s) : new FirstPartySource(s)));
   const clock = { at: corpus.now };
   const now = () => clock.at;
-  const semantic = options.embed ? new SemanticIndex(new LocalEmbedder(options.embed)) : undefined;
-  const cache = new ItemCache();
+  const semantic = denseOf(options);
+  // A copy cap past the cache's own synced limit raises that limit with it, as a deployment that sets one must.
+  const syncMax = Number(options.config?.syncMaxItems ?? 0);
+  const cache = new ItemCache(syncMax > 5_000 ? { maxSyncedPerUser: syncMax } : {});
   const partner = new ContextPartner({
     sources: async () => sources,
     sourceMap: new SourceMap(":memory:"),
@@ -236,6 +260,7 @@ export async function openHarness(
     copy,
     partner,
     cache,
+    now,
     // Each question a simulated minute after the last, the sync ticking as eden-local's timer does: asked at one
     // frozen instant, eighty questions drained the per-minute source-call budget (`syncCallsPerMin`) that real time
     // refills, and every live search after the first few answered "limited".

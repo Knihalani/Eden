@@ -390,7 +390,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // `intent`: what the question would change, by the requests written for each item (no model, no call).
     const intentFound = this.intentFinds(s, cue);
     const extra = [...intentFound.keys()];
-    const semantic = await this.semanticHits(s, cue);
+    const semantic = await this.semanticHits(s, cue, this.config.denseFusion > 0 && internal.push !== true);
     // Readiness is sampled after dense recall ran, so the coverage it computed this request is what the answer
     // is described by; undefined where no semantic index is wired (the field then stays off entirely).
     const coverage = this.deps.semantic?.coverageOf(s.scope);
@@ -406,6 +406,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // conservative reading is the design for a message that is not a question: a statement or instruction
     // stays on the exact-word path exactly as before.
     const askingShape = questionShaped(cue.raw);
+    // `denseFusion` (D2361): the explicit ask merges the lexical order and the dense order by rank, not by score.
+    const fusing = this.config.denseFusion > 0 && internal.push !== true && (semantic?.size ?? 0) > 0;
     // The contact enumeration's instruction shape is ask-shaped however it is phrased (D2325): "find X … cut any
     // I've reached out to" is an imperative, so the push path's question test never expands it, no groups are
     // built, and the lane the instruction exists for never fires — measured live end-to-end, the composite push's
@@ -417,6 +419,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
       expand: this.config.askExpand && (internal.push !== true || askingShape || contactShaped),
       ...(semantic ? { semantic } : {}),
+      ...(fusing ? { fuse: true } : {}),
     });
     if (ranking) spans!.close(ranking, { candidates: scored.length });
     // The roster reads the lane's whole scan, not the byte-capped seating (D2324): in a composite instruction
@@ -481,7 +484,23 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // pure noise. Hits within a leader-relative cosine band lead the pool in cosine order, even when the
     // lexical score never admitted them; everything else keeps the lexical order behind them. Cosine
     // alone can over-trust a look-alike, so the band stays narrow and the reader below still decides.
-    if (semantic?.size) {
+    if (fusing) {
+      // Reciprocal-rank fusion: each list's rank is evidence whatever its scale. Cosine is not calibrated across
+      // embedders or queries — a static table's cosines crowd one narrow band — so no score of one list is
+      // compared with the other's; an item both lists rank high leads, and one list's best still places.
+      const k = this.config.denseFusion;
+      const byId = new Map(scored.map((x) => [x.item.id, x] as const));
+      const denseOrder = [...semantic!.entries()]
+        .map(([id, cosine]) => ({ x: byId.get(id), cosine }))
+        .filter((h): h is { x: Scored; cosine: number } => h.x !== undefined && !this.contradicts(h.x, cue))
+        .sort((a, b) => b.cosine - a.cosine)
+        .map((h) => h.x);
+      const fusedScore = new Map<Scored, number>();
+      order.forEach((x, i) => fusedScore.set(x, 1 / (k + i + 1)));
+      denseOrder.forEach((x, i) => fusedScore.set(x, (fusedScore.get(x) ?? 0) + 1 / (k + i + 1)));
+      const all = [...fusedScore.keys()];
+      order = all.sort((a, b) => Number(stale(a)) - Number(stale(b)) || fusedScore.get(b)! - fusedScore.get(a)!);
+    } else if (semantic?.size) {
       const byId = new Map(scored.map((x) => [x.item.id, x] as const));
       const denseHits = [...semantic.entries()]
         .map(([id, cosine]) => ({ x: byId.get(id), cosine }))
@@ -535,7 +554,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       (isImperative(cue.raw, MORE_VERBS) ||
         (s.request !== undefined && isImperative(s.request.raw, MORE_VERBS)) ||
         ASKS_BLOCKERS.test(cue.raw));
-    if ((candidating || !readerReads) && order.some((x) => x.entity)) {
+    if (this.config.entityLead && (candidating || !readerReads) && order.some((x) => x.entity)) {
       const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(`${cue.raw} ${cue.text}`);
       const entity = order.filter((x) => x.entity);
       if (temporalLast) {

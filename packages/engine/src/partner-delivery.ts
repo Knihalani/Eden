@@ -1068,6 +1068,8 @@ export abstract class PartnerDelivery extends PartnerCore {
       expand?: boolean;
       stemOnly?: boolean;
       semantic?: ReadonlyMap<string, number>;
+      /** `denseFusion` (D2361): dense hits join the pool as candidates, and cosine stays out of the score. */
+      fuse?: boolean;
     } = {},
   ): Scored[] {
     const cache = this.deps.cache;
@@ -1356,6 +1358,9 @@ export abstract class PartnerDelivery extends PartnerCore {
             .map((h) => h.item.id)
         : [],
     );
+    // `askLexBlend` (D2360): the search's own BM25 score, normalised by the shortlist's best, read beside coverage.
+    const blend = this.config.askLexBlend;
+    const bestBm25 = found.reduce((m, h) => Math.max(m, h.score), 0);
     const mapped = found
       .filter((h) => options.ignoreLedger || revised.has(h.item.id) || s.ledger.isFresh(h.item.id, s.turn))
       // A near-duplicate of something already delivered this session (a reply quoting it, a synced copy) is old news.
@@ -1397,7 +1402,9 @@ export abstract class PartnerDelivery extends PartnerCore {
           }
           coverage = total > 0 ? covered / total : 0;
         }
-        const cosine = semantic?.get(h.item.id);
+        if (blend > 0 && bestBm25 > 0)
+          coverage = (1 - blend) * coverage + blend * (h.score > 0 ? h.score / bestBm25 : coverage);
+        const cosine = options.fuse ? undefined : semantic?.get(h.item.id);
         // The judgment covers every lane: the dense score's cosine reaches here already weighted, and
         // lexical coverage — inside `dense` as well as its own lane — plus the entity bonus are the
         // adversarially-shaped noise's own attack surface: term-dense imitation copies exactly those
@@ -1412,7 +1419,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         // and copies written before it did carry none. One factor whichever prong detects it: the two are the
         // same evidence read two ways, not independent confirmations, so a doubly-marked item demotes once.
         const senderBulk = (() => {
-          if (bulkSeeking) return false;
+          if (bulkSeeking || !this.config.engagementBulk) return false;
           const from = h.item.meta?.from;
           if (typeof from !== "string") return false;
           const address = from.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0];
@@ -1567,7 +1574,12 @@ export abstract class PartnerDelivery extends PartnerCore {
    * Dense hits for this cue, filtered before hybrid scoring. The search reads only the cache's sanitized live items;
    * a down or absent endpoint is no recall path, never an error on the request path.
    */
-  protected async semanticHits(s: Session, cue: Cue): Promise<Map<string, number> | undefined> {
+  protected async semanticHits(
+    s: Session,
+    cue: Cue,
+    /** `denseFusion` (D2361): the top `semanticCandidates` by rank alone, no cosine floor — fusion reads ranks. */
+    rankOnly = false,
+  ): Promise<Map<string, number> | undefined> {
     const semantic = this.deps.semantic;
     if (!this.config.semanticRecall || !semantic) return undefined;
     const expanded = aliasExpand(this.deps.cache.aliasTable(s.scope), cue.entities);
@@ -1697,10 +1709,12 @@ export abstract class PartnerDelivery extends PartnerCore {
     } else if (hits?.length) {
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
       const top = Math.max(...hits.map((h) => h.score));
-      const floor = Math.max(
-        this.config.semanticFloorScore,
-        Math.min(this.config.semanticMinScore, top - this.config.semanticTopMargin),
-      );
+      const floor = rankOnly
+        ? -Infinity
+        : Math.max(
+            this.config.semanticFloorScore,
+            Math.min(this.config.semanticMinScore, top - this.config.semanticTopMargin),
+          );
       // Floor before budget, not after: weighted ordering and raw admission differ, so cutting first
       // lets entries that can never enter crowd out ones that would — the budget belongs to the seating.
       let taken = 0;

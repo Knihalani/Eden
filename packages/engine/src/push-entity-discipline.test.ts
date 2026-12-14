@@ -46,6 +46,9 @@ function setup(items: ContextItem[], config: Partial<typeof CORE_CONFIG> = {}) {
       pushCheck: false,
       confidentScore: 99,
       fallbackMatchedTerms: 99,
+      // The entity discipline under test, over the coverage-only score it was built on (both off since D2360).
+      entityLead: true,
+      askLexBlend: 0,
       ...config,
     },
   });
@@ -92,6 +95,7 @@ describe("the entity discipline reads the reader's reading, not its wiring (D222
       now: () => NOW,
       config: {
         // The production shape: the reader configured and present, candidates off, no checker.
+        entityLead: true,
         askReader: true,
         askReaderWaitMs: 2_000,
         pushCandidates: 0,

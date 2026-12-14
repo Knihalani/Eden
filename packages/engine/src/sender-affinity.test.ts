@@ -47,6 +47,8 @@ function setup(items: ContextItem[], config: Record<string, unknown> = {}) {
       pushCheck: false,
       confidentScore: 99,
       fallbackMatchedTerms: 99,
+      // The entity discipline under test (off in the default since D2360).
+      entityLead: true,
       ...config,
     },
   });

@@ -978,7 +978,8 @@ describe("no-model fallback limits (D36)", () => {
       { ref: "nl", title: "Budget review outcome newsletter", text: "Budget review outcome news" },
       { ref: "br", title: "Notes", text: "The budget review outcome was approved" },
     ];
-    const { ids } = await run(docs, "what was the budget review outcome");
+    // Pinned to the coverage score the demotion was built on (BM25 reads in since D2360).
+    const { ids } = await run(docs, "what was the budget review outcome", { config: { askLexBlend: 0 } });
     expect(ids).toEqual(["notes:br"]);
   });
 
@@ -997,7 +998,10 @@ describe("no-model fallback limits (D36)", () => {
       bulk(3),
       { ref: "br", title: "Notes", text: "The budget review outcome was approved", meta: { from: "dana@example.com" } },
     ];
-    const { ids } = await run(docs, "what was the budget review outcome");
+    // The engagement prong under test (off in the default since D2360), on the score it was built on.
+    const { ids } = await run(docs, "what was the budget review outcome", {
+      config: { engagementBulk: true, askLexBlend: 0 },
+    });
     expect(ids[0]).toBe("notes:br");
   });
 
@@ -1016,7 +1020,10 @@ describe("no-model fallback limits (D36)", () => {
       bulk(3),
       { ref: "br", title: "Notes", text: "The budget review outcome was approved", meta: { from: "dana@example.com" } },
     ];
-    const { ids } = await run(docs, "what was the budget review outcome");
+    // The engagement prong under test (off in the default since D2360), on the score it was built on.
+    const { ids } = await run(docs, "what was the budget review outcome", {
+      config: { engagementBulk: true, askLexBlend: 0 },
+    });
     expect(ids[0]).toBe("notes:br");
   });
 

@@ -44,7 +44,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
 
   test("the booking and the event it is about, and the train the move would clash with", async () => {
     const { ids, reasons } = await run("Can you move my Lisbon flight to the Saturday morning instead?", {
-      config: { groundSubject: true },
+      config: { groundSubject: true, askLexBlend: 0 },
     });
     // The fare rules ride beside the booking on the rule-document allowance, one past the pick cap (D2058).
     expect(ids.sort()).toEqual(["calendar:evt-lisbon", "mail:ba-booking", "mail:ba-policy", "mail:train"]);
@@ -63,7 +63,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
     const { ids } = await run(
       "Can you move my Lisbon flight to the Saturday morning instead?",
       {
-        config: { groundSubject: true },
+        config: { groundSubject: true, askLexBlend: 0 },
       },
       [mail, cal],
     );
@@ -88,7 +88,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
     const { ids } = await run(
       "Move my Lisbon flight from Friday 13 Nov to Saturday 14 Nov",
       {
-        config: { groundSubject: true },
+        config: { groundSubject: true, askLexBlend: 0 },
       },
       [mail, cal],
     );
@@ -105,7 +105,11 @@ describe("groundSubject: a request about a subject it names gets the context aro
         meta: { start: "2026-11-13T10:30:00Z" },
       },
     ]);
-    const { ids } = await run("Is Friday free for a Lisbon flight?", { config: { groundSubject: true } }, [mail, cal]);
+    const { ids } = await run(
+      "Is Friday free for a Lisbon flight?",
+      { config: { groundSubject: true, askLexBlend: 0 } },
+      [mail, cal],
+    );
     expect(ids).toContain("calendar:dentist");
   });
 
@@ -118,9 +122,11 @@ describe("groundSubject: a request about a subject it names gets the context aro
         text: "Smeg appliances: returns within 30 days of purchase for a faulty kettle.",
       },
     ]);
-    const { ids } = await run("Can I still get a refund on the Smeg kettle?", { config: { groundSubject: true } }, [
-      shop,
-    ]);
+    const { ids } = await run(
+      "Can I still get a refund on the Smeg kettle?",
+      { config: { groundSubject: true, askLexBlend: 0 } },
+      [shop],
+    );
     expect(ids).toContain("mail:policy");
   });
 
@@ -133,9 +139,11 @@ describe("groundSubject: a request about a subject it names gets the context aro
       },
       { ref: "tips", title: "5 ways to use Notion AI", text: "Tips for summarising pages." },
     ]);
-    const { ids } = await run("Is my Notion subscription going up in price?", { config: { groundSubject: true } }, [
-      notion,
-    ]);
+    const { ids } = await run(
+      "Is my Notion subscription going up in price?",
+      { config: { groundSubject: true, askLexBlend: 0 } },
+      [notion],
+    );
     expect(ids).toEqual(["mail:renew"]);
   });
 
@@ -145,7 +153,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
     ]);
     const { ids } = await run(
       "Recommend three novels set in Delhi for the flight",
-      { config: { groundSubject: true } },
+      { config: { groundSubject: true, askLexBlend: 0 } },
       [travel],
     );
     expect(ids).toEqual([]);
@@ -173,7 +181,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
     ]);
     const { ids } = await run(
       "Cancel my CloudVault Family subscription before it renews.",
-      { config: { groundSubject: true } },
+      { config: { groundSubject: true, askLexBlend: 0 } },
       [subs],
     );
     expect(ids).toContain("mail:renewal");
@@ -182,7 +190,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
 
   test("no entity, no subject", async () => {
     const { ids } = await run("Can you move my appointment to the Saturday morning instead?", {
-      config: { groundSubject: true },
+      config: { groundSubject: true, askLexBlend: 0 },
     });
     expect(ids).not.toContain("mail:ba-booking");
   });
