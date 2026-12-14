@@ -111,8 +111,20 @@ function pinnedMonths(t: string): { month: number; year: number }[] {
   return out;
 }
 
-export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWindow | null {
+/** How `timeWindow` reads a request: `months` false (`monthWindows` off, the lane ablation, D2350) reads no month. */
+export interface TimeWindowOptions {
+  /** A month is a window (D2238, D2260, D2329, D2331); default true. */
+  months?: boolean;
+}
+
+export function timeWindow(
+  text: string,
+  now: number,
+  offsetMinutes = 0,
+  options: TimeWindowOptions = {},
+): TimeWindow | null {
   const t = text.toLowerCase();
+  const months = options.months !== false;
   const local = now + offsetMinutes * 60_000;
   const today = local - (((local % DAY) + DAY) % DAY);
   const days = new Set<string>();
@@ -142,9 +154,9 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const n = Math.round((monthStart(year, month + 1) - start) / DAY);
     for (let i = 0; i < n; i++) days.add(dayKey(start + i * DAY));
   };
-  if (/\bthis month\b/.test(t)) monthDays(thisYear, thisMonth);
-  if (/\blast month\b/.test(t)) monthDays(thisMonth === 0 ? thisYear - 1 : thisYear, (thisMonth + 11) % 12);
-  if (/\bnext month\b/.test(t)) monthDays(thisMonth === 11 ? thisYear + 1 : thisYear, (thisMonth + 1) % 12);
+  if (months && /\bthis month\b/.test(t)) monthDays(thisYear, thisMonth);
+  if (months && /\blast month\b/.test(t)) monthDays(thisMonth === 0 ? thisYear - 1 : thisYear, (thisMonth + 11) % 12);
+  if (months && /\bnext month\b/.test(t)) monthDays(thisMonth === 11 ? thisYear + 1 : thisYear, (thisMonth + 1) % 12);
   // Every month the question names windows, not the first alone (D2260): "how much did I spend in October
   // compared to November?" is answered by the two months' payments side by side — measured on the production
   // shape, the first-match read windowed October and handed its receipts while November's sat in the cache,
@@ -167,19 +179,21 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   // A month with its day before it ("12 November 2025", "the 12th of November 2025") is that one date's path,
   // not the month's window — the lookbehind reads the digit or ordinal suffix with or without the "of" (review:
   // the ordinal shape flooded the window with the whole month beside the date it named).
-  for (const hit of pinnedMonths(t)) {
+  for (const hit of months ? pinnedMonths(t) : []) {
     pinned.add(`${hit.month}:${hit.year}`);
     monthDays(hit.year, hit.month);
   }
-  const monthHits = [
-    ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b(?!,?\s+(?:of\s+)?\d{4})`, "g")),
-    ...t.matchAll(
-      new RegExp(
-        String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b(?!,?\s+(?:of\s+)?\d{4})`,
-        "g",
-      ),
-    ),
-  ];
+  const monthHits = months
+    ? [
+        ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b(?!,?\s+(?:of\s+)?\d{4})`, "g")),
+        ...t.matchAll(
+          new RegExp(
+            String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b(?!,?\s+(?:of\s+)?\d{4})`,
+            "g",
+          ),
+        ),
+      ]
+    : [];
   if (monthHits.length > 0) {
     const rest = monthHits.reduce((acc, m) => acc.replace(m[0], ""), t);
     if (!/\b\d{1,2}(st|nd|rd|th)?\b/.test(rest)) {

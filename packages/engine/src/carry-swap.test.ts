@@ -36,7 +36,7 @@ const CF_INVOICE = item(
   "Subject: Your invoice from Cloudflare\nFrom: billing@notify.cloudflare.com\n\nAmount: $4.84 due on receipt.",
 );
 
-function spySetup(items: ContextItem[]) {
+function spySetup(items: ContextItem[], config: Partial<typeof DEFAULT_CONFIG> = {}) {
   const searches: string[] = [];
   const source: Source = {
     id: "mail",
@@ -54,7 +54,7 @@ function spySetup(items: ContextItem[]) {
     budget: new Budget(),
     model: null,
     now: () => NOW,
-    config: { ...DEFAULT_CONFIG },
+    config: { ...DEFAULT_CONFIG, ...config },
   });
   return { p, searches };
 }
@@ -75,6 +75,18 @@ describe("carry (D2255): an entity-swapping follow-up inherits the question's fr
     expect(followupSearches).toContain("pay");
     // The old subject does not carry: "link" is the prior question's entity, not this one's.
     expect(followupSearches).not.toContain("link");
+  });
+
+  test("`frameCarry` off: the follow-up is read as the bare entity (the lane ablation, D2350)", async () => {
+    const { p, searches } = spySetup([LINK_RECEIPT, CF_INVOICE], { frameCarry: false });
+    await say(p, "what did I last pay Link?");
+    p.takePending(ref());
+    const before = searches.length;
+    await say(p, "and what about Cloudflare?");
+    p.takePending(ref());
+    const followupSearches = searches.slice(before).join("\n").toLowerCase();
+    expect(followupSearches).toContain("cloudflare");
+    expect(followupSearches).not.toContain("pay");
   });
 
   test("a follow-up naming the same entity swaps nothing out", async () => {

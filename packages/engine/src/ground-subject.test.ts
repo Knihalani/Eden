@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentEvent } from "@eden/protocol";
+import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import type { EngineConfig } from "./config";
 import { type PartnerDeps } from "./partner";
 import { tracePartner as partner } from "./trace-partner.fixture";
 
@@ -184,5 +185,41 @@ describe("groundSubject: a request about a subject it names gets the context aro
       config: { groundSubject: true },
     });
     expect(ids).not.toContain("mail:ba-booking");
+  });
+});
+
+describe("timedFirst (D2253, D2264): a when-ask about a meeting reads the timed record first in the subject lane", () => {
+  const at = Date.parse("2026-11-11T12:00:00Z");
+  const CONFIRM: ContextItem = {
+    id: "mail:confirm",
+    sourceId: "mail",
+    ref: "confirm",
+    title: "Confirmed: meeting with Suyog",
+    text: "Your meeting with Suyog is booked on Cal.com for Friday 13 Nov.",
+  };
+  const EVENT: ContextItem = {
+    id: "calendar:event",
+    sourceId: "calendar",
+    ref: "event",
+    title: "Meeting with Suyog",
+    text: "When: Friday 13 Nov, 15:00",
+    meta: { start: "2026-11-13T15:00:00Z" },
+  };
+  // The lane itself, driven directly: which path reaches it on a turn is not the thing tested.
+  const lane = (raw: string, config: Partial<EngineConfig>) => {
+    const { p } = partner([], { config });
+    const cue = { text: "meeting suyog", entities: ["Suyog"], key: "k", id: "cue:x", time: null, at, raw, offset: 0 };
+    const s = { scope: { tenantId: "t", userId: "u" }, ledger: { isFresh: () => true }, turn: 1, delivered: [] };
+    const pool = [CONFIRM, EVENT].map((item) => ({ item, matched: 2, score: 1, sketch: null }));
+    const subject = (p as unknown as { subject: (s: unknown, cue: unknown, pool: unknown) => { item: ContextItem }[] })
+      .subject;
+    return subject.call(p, s, cue, pool).map((x) => x.item.id);
+  };
+
+  test("the event leads the mail about it; `timedFirst` off keeps the pool's order", () => {
+    expect(lane("When is my meeting with Suyog?", {})).toEqual(["calendar:event", "mail:confirm"]);
+    expect(lane("What time is my meeting with Suyog?", {})[0]).toBe("calendar:event");
+    // Off (the lane ablation, D2350).
+    expect(lane("When is my meeting with Suyog?", { timedFirst: false })).toEqual(["mail:confirm", "calendar:event"]);
   });
 });

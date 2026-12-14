@@ -149,6 +149,19 @@ describe("the payment shape within the discipline (D2230)", () => {
     expect(cites.indexOf("mail:receipt")).toBeLessThan(cites.indexOf("mail:code"));
   });
 
+  test("`paymentOrder` off: the payment ask keeps the plain newest-first ordering (the lane ablation, D2350)", async () => {
+    const on = await setup([CODE, RECEIPT]).ask({ ...ref(), question: "What did I last pay DigitalOcean Support?" });
+    const off = await setup([CODE, RECEIPT], { paymentOrder: false }).ask({
+      ...ref(),
+      question: "What did I last pay DigitalOcean Support?",
+    });
+    const onIds = on.citations.map((c) => c.itemId);
+    const offIds = off.citations.map((c) => c.itemId);
+    expect(onIds.indexOf("mail:receipt")).toBeLessThan(onIds.indexOf("mail:code"));
+    // The temporal-last ordering predates the payment lane and stays: the vendor's newer mail leads.
+    expect(offIds.indexOf("mail:code")).toBeLessThan(offIds.indexOf("mail:receipt"));
+  });
+
   test("a comparative cost ask shapes payment-first though it names neither temporal nor payment verb (D2236)", async () => {
     const p = setup([CODE, RECEIPT]);
     const answer = await p.ask({ ...ref(), question: "Is DigitalOcean Support expensive?" });
@@ -188,5 +201,39 @@ describe("the sender position within the payment shape (D2234)", () => {
     const cites = answer.citations.map((c) => c.itemId);
     expect(cites).toContain("mail:vreceipt");
     expect(cites.indexOf("mail:vreceipt")).toBeLessThan(cites.indexOf("mail:nsale"));
+  });
+});
+
+describe("the multi-entity round-robin (D2266)", () => {
+  // Both vendors' invoices hold the question's words, but DigitalOcean's hold more of them: coverage ordering seats
+  // both of its invoices ahead of Cloudflare's, the round-robin each vendor's best first.
+  const DO1 = item(
+    "do1",
+    "DigitalOcean invoice: droplets",
+    "DigitalOcean invoice. What did you pay? $12.00 for droplets.",
+    3,
+  );
+  const DO2 = item(
+    "do2",
+    "DigitalOcean invoice: volumes",
+    "DigitalOcean invoice. What did you pay? $4.00 for volumes.",
+    4,
+  );
+  const CF1 = item("cf1", "Cloudflare invoice", "Cloudflare invoice. Amount: $8.20.", 5);
+  // Unrelated mail, so a word two invoices share is still rare evidence beside the one only Cloudflare's holds.
+  const FILLER = Array.from({ length: 12 }, (_, i) => item(`f${i}`, `Garden note ${i}`, `Tomatoes, row ${i}.`, 6 + i));
+  const QUESTION = "What did I pay DigitalOcean and Cloudflare?";
+
+  test("each entity's best leads before any entity's second; `entityRoundRobin` off keeps the score order", async () => {
+    const on = await setup([DO1, DO2, CF1, ...FILLER]).ask({ ...ref(), question: QUESTION });
+    const off = await setup([DO1, DO2, CF1, ...FILLER], { entityRoundRobin: false }).ask({
+      ...ref(),
+      question: QUESTION,
+    });
+    const onIds = on.citations.map((c) => c.itemId);
+    const offIds = off.citations.map((c) => c.itemId);
+    expect(onIds.indexOf("mail:cf1")).toBe(1);
+    // Off (the lane ablation, D2350): the higher-scored vendor's items both lead.
+    expect(offIds.indexOf("mail:cf1")).toBe(2);
   });
 });

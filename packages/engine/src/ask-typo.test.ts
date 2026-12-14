@@ -23,7 +23,7 @@ const cloudflareItems = [
 // The cache is seeded directly: orgWords reads what the cache holds, and a source the sync never backfills
 // (StaticSource searches only) would leave the vouching empty however many items the search returns.
 const scope = { tenantId: "t", userId: "u" };
-const partner = (items: { ref: string; title: string; text: string }[]) => {
+const partner = (items: { ref: string; title: string; text: string }[], config: Record<string, unknown> = {}) => {
   const cache = new ItemCache();
   cache.put(
     scope,
@@ -36,7 +36,7 @@ const partner = (items: { ref: string; title: string; text: string }[]) => {
     sources: async () => [new StaticSource("mail", "mail", items)],
     cache,
     now: () => NOW,
-    config: {},
+    config,
   });
 };
 
@@ -72,5 +72,15 @@ describe("D2254: the typo of a vouched organisation is the entity, corrected", (
     const ids = typo.citations.map((c) => c.itemId);
     expect(ids).toContain("mail:cf1");
     expect(ids).toContain("mail:cf2");
+  });
+
+  test("`entityTypos` off: the typo is no entity, so the vendor's items do not compose (the lane ablation, D2350)", async () => {
+    // A question whose only evidence is the vendor's name: corrected, it composes the vendor's items.
+    const question = "anything new from cloudlfare?";
+    const on = await partner(cloudflareItems).ask({ ...ref, question });
+    const off = await partner(cloudflareItems, { entityTypos: false }).ask({ ...ref, question });
+    const offIds = off.citations.map((c) => c.itemId);
+    expect(on.citations.map((c) => c.itemId)).toContain("mail:cf3");
+    expect(offIds).not.toContain("mail:cf3");
   });
 });

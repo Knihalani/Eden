@@ -38,7 +38,7 @@ import { tupleFingerprint52 } from "./fingerprint";
 import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./cards";
 import { type ReaderVerdict } from "./reader";
 import { type PushCheckRead } from "./push-check";
-import { CONTACT_ASK, timeWindow, type TimeWindow } from "./grounding";
+import { CONTACT_ASK, timeWindow, type TimeWindow, type TimeWindowOptions } from "./grounding";
 import {
   stripFormInstructions,
   ASKS_WHO,
@@ -716,7 +716,16 @@ export class ContextPartner extends PartnerAsk {
       return reply(queued);
     }
     if (event.kind === "user_message") s.situation = classifySituation(text);
-    const cue = buildCue(text, terms, s.vocab, event.at, this.deps.cache.offsetOf(s.scope), this.config.probes);
+    const cue = buildCue(
+      text,
+      terms,
+      s.vocab,
+      event.at,
+      this.deps.cache.offsetOf(s.scope),
+      this.config.probes,
+      undefined,
+      { months: this.config.monthWindows },
+    );
     if (event.kind === "user_message") {
       // `carry`: a follow-up that names no person and almost no terms of its own asks about what the last
       // request was about; its cue is widened with that request's topic before it is ranked.
@@ -2235,7 +2244,10 @@ export function isPersonName(e: string): boolean {
 }
 
 /** `offset`: the user's UTC offset in minutes, so "today" is their today (D44). */
-/** `time`, when given, is the cue's days read already (the ask's wider reading), in place of `timeWindow(text)`. */
+/**
+ * `time`, when given, is the cue's days read already (the ask's wider reading), in place of `timeWindow(text)`;
+ * `windows` is how that reading reads the text (`monthWindows`).
+ */
 export function buildCue(
   text: string,
   ids: Uint32Array,
@@ -2244,11 +2256,12 @@ export function buildCue(
   offset: number,
   probes = false,
   time?: TimeWindow | null,
+  windows: TimeWindowOptions = {},
 ): Cue {
   // With probes on, a sentence's leading verb is not part of the name it starts ("Send Rose Kimura").
   const entities = (probes ? cleanEntities(extractEntities(text)) : extractEntities(text)).slice(0, 8);
   const terms = contentTermsOf(ids, vocab).slice(0, 16); // Distinct already.
-  const window = time !== undefined ? time : timeWindow(text, at, offset);
+  const window = time !== undefined ? time : timeWindow(text, at, offset, windows);
   const parts = entities.length ? entities.map((e) => e.toLowerCase()) : [...terms];
   // The time a request names is part of the information need: "move Dana to Thursday" and the revision
   // "make it Friday" must not cool down as the same person-shaped cue.

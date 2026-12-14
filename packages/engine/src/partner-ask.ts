@@ -293,9 +293,13 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // Read in place of the cue's own reading, which would be thrown away (D1933).
     const time =
       this.config.pushDaySeats > 0
-        ? timeWindow(datedText(gloss ? `${question}\n${gloss}` : question, at, offset), at, offset)
+        ? timeWindow(datedText(gloss ? `${question}\n${gloss}` : question, at, offset), at, offset, {
+            months: this.config.monthWindows,
+          })
         : undefined;
-    const cue = buildCue(question, ids, s.vocab, at, offset, this.config.probes, time);
+    const cue = buildCue(question, ids, s.vocab, at, offset, this.config.probes, time, {
+      months: this.config.monthWindows,
+    });
     // The push's recomposition rebuilds the cue from the request's raw text, and the widening `carry` gave the
     // observe-path cue never reaches it (D2255): measured on the probe, the follow-up's candidates pass read
     // "cloudflare" alone where the observe pass read "cloudflare last pay" — the payment shape never fired and
@@ -314,7 +318,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
       const orgs = this.deps.cache.orgWords(s.scope);
       const people = new Set<string>();
       for (const full of this.deps.cache.aliasTable(s.scope).keys()) people.add(full);
-      for (const w of question.toLowerCase().match(/\p{L}+/gu) ?? []) {
+      // `entityTypos` off (the lane ablation, D2350): no word is read, so neither the lowercase party nor the typo.
+      const typed = this.config.entityTypos ? (question.toLowerCase().match(/\p{L}+/gu) ?? []) : [];
+      for (const w of typed) {
         if (w.length < 3 || cue.entities.some((e) => e.toLowerCase() === w)) continue;
         // An organisation the user's own senders vouch for, or a person the corpus names, typed lowercase: the
         // user's entity exactly as the capitalised spelling (D2242). A mere fragment of a name is the
@@ -537,6 +543,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
           x.item.meta?.start ?? (x.item.updatedAt !== undefined ? new Date(x.item.updatedAt).toISOString() : "");
         entity.sort((a, b) => stamp(b).localeCompare(stamp(a)));
       }
+      // The payment and window orderings below are `paymentOrder`'s (the lane ablation, D2350): off, the class
+      // keeps its coverage order, newest first only for the temporal-last shape above.
       // "What did I pay" asks of a payment, and a payment is the mail that carries one (D2230): the invoice
       // bears the amount, the vendor's verification codes and registration notices around it only mention
       // paying in the abstract. The shape disciplines every payment ask, temporal or not (D2235): a multi-entity
@@ -544,6 +552,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // single-vendor's did — the newest-first ordering is what "last" adds, not the shape. Measured on the real
       // corpus: without it both vendors' registration notices outranked both invoices.
       if (
+        this.config.paymentOrder &&
         /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
           // The carried frame is the question exactly as the typed one (D2255), exactly as the subject lane reads it.
           `${cue.raw} ${cue.text}`,
@@ -578,7 +587,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // is a deadline, not a scope, and disciplining on it demotes exactly the standing constraints the packet
       // exists to carry. The item's own day reads as the spend
       // enumeration reads it: the event's start for an event, the mail's delivery for a mail.
-      if (cue.time && cue.time.days.size > 1) {
+      if (this.config.paymentOrder && cue.time && cue.time.days.size > 1) {
         const inWindow = (x: Scored) => {
           const day =
             startDay(x.item, cue.offset) ??

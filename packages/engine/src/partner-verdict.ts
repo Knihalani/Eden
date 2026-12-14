@@ -1682,7 +1682,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     if (words < DAY_START_WORDS) return false;
     const gloss = this.config.requestGloss ? glossOf(text) : "";
     const read = gloss ? `${text}\n${gloss}` : text;
-    const days = timeWindow(datedText(read, at, offset), at, offset)?.days;
+    const days = timeWindow(datedText(read, at, offset), at, offset, { months: this.config.monthWindows })?.days;
     // Only a window whose items can be seated: a longer one, or a period with no day, would start a push that by
     // construction hands nothing.
     if (!days || days.size === 0 || days.size > DAY_SEAT_DAYS) return false;
@@ -2158,8 +2158,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
           unsettled = anchors;
       } else if (
         fewer > 0 &&
-        !/\bhow (?:many|much)\b|\blist (?:all|every)\b|\bevery (?:payment|receipt|invoice|meeting)\b|\bfirst\b|\bearliest\b/i.test(
-          cue.raw,
+        // `enumerationUncut` off (the lane ablation, D2350): an enumeration or first/earliest ask is cut as any other.
+        !(
+          this.config.enumerationUncut &&
+          /\bhow (?:many|much)\b|\blist (?:all|every)\b|\bevery (?:payment|receipt|invoice|meeting)\b|\bfirst\b|\bearliest\b/i.test(
+            cue.raw,
+          )
         )
       ) {
         // `pushCandidatesSettled` (D400, D404): a request its anchors settle gets fewer candidates, never losing the
@@ -2830,7 +2834,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // here, dated exactly as the receipts are and about Link exactly as they are, positionally ahead of the
     // candidates packet that ordered them correctly. The shape is the ordering's own (D2250): the payment's
     // vocabulary in the document's title, the amount reading against it — each class keeps the pool's order within.
+    // `paymentOrder` off (the lane ablation, D2350): the picks keep the pool's order.
     if (
+      this.config.paymentOrder &&
       /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
         // The carried frame is the question exactly as the typed one (D2255): an entity-swapping follow-up's
         // raw names no payment word, and the terms it inherits are the ask it repeats.
@@ -2849,7 +2855,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // time at all — while the event's `When:` sat uncited beside them; the person-meeting lane never governs a
     // question (`acts` reads what the user is about to do), so this lane's order is what the agent sees. Each
     // class keeps the pool's order within, exactly as the payment shape does.
-    if (/(?:\bwhen\b|\bwhat time\b)/i.test(cue.raw) && ABOUT_MEETING.test(cue.raw)) {
+    // `timedFirst` off (the lane ablation, D2350): the picks keep the pool's order.
+    if (this.config.timedFirst && /(?:\bwhen\b|\bwhat time\b)/i.test(cue.raw) && ABOUT_MEETING.test(cue.raw)) {
       const timed = (x: Scored) => Number.isFinite(startMs(x.item));
       picks.sort((a, b) => Number(timed(b)) - Number(timed(a)));
     }
@@ -3254,6 +3261,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // about its own words, not a pointer back.
     if (!/\?\s*$/.test(cue.raw)) return;
     if (cue.entities.length > 0) {
+      // `frameCarry` off (the lane ablation, D2350): the follow-up stands on its own entity, as before D2255.
+      if (!this.config.frameCarry) return;
       // An entity-swapping follow-up asks the same question of a new subject (D2255): "and what about
       // Cloudflare?" after "what did I last pay Link?" is the payment question again — but the sparse typing
       // carries none of its frame, so measured on the real corpus the composition seated the vendor's
@@ -5977,6 +5986,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
 
   /** The windowed/windowless measurement a count or enumeration ask is owed, and whether it measured zero. */
   protected countMeasurement(s: Session, cue: Cue): { note: string; zero: boolean } | undefined {
+    // `windowCount` off (the lane ablation, D2350): no count, zero or digest is measured for any packet's lead.
+    if (!this.config.windowCount) return undefined;
     const scheduleAsk = /\b(meetings?|events?|calls?|appointments?|schedule|calendar)\b/i.test(cue.raw);
     // An enumeration ask is the count's sibling (D2272): "everything I paid this week, itemized" wants the list
     // itself, which the seats can no more carry than the count — measured in the chief-of-staff benchmark, the

@@ -1144,8 +1144,10 @@ export abstract class PartnerDelivery extends PartnerCore {
     // announcement while the month's invoices and receipts sat in the cache, because no entity anchors an
     // across-vendors question and the payment shape only ordered inside the entity partition before. The window is
     // the guard as in the synthesis lane: a spend ask naming a vendor is the entity lanes' own, and one naming no
-    // window stays lexical.
+    // window stays lexical. Off (`spendWindow`, the lane ablation, D2350), no item is the lane's: no candidate, floor,
+    // ordering, month round-robin or gate opening (the verdict's gate reads the flag set below).
     const spendHits =
+      this.config.spendWindow &&
       windowDays?.size &&
       cue.entities.length === 0 &&
       /\b(spend|spends|spent|spending|pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|bill|billed|price|prices|expensive)\b/i.test(
@@ -1476,8 +1478,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     // entity the score order stands; across the entities the ordering round-robins each entity's own best first,
     // exactly as a multi-month window's payments read the months side by side (D2260). The user's own entities
     // alone group: an expansion's fragment is evidence of the entity it grew from, never a group of its own.
+    // Off (`entityRoundRobin`, the lane ablation, D2350), the candidates keep their score order.
     const entityRank = new Map<string, number>();
-    if (cue.entities.length > 1) {
+    if (this.config.entityRoundRobin && cue.entities.length > 1) {
       const groups = new Map<number, Scored[]>();
       for (const m of mapped) {
         if (m.entityIndex === undefined || m.entityIndex >= cue.entities.length) continue;
@@ -1490,7 +1493,9 @@ export abstract class PartnerDelivery extends PartnerCore {
       // first hands the round-robin noise to interleave — measured on the real corpus, Cloudflare's invoices
       // ranked seventh and eighth within their own entity beneath domain-registration mail, so the interleave
       // seated the vendor's noise and the packet's byte budget filled before an invoice of either vendor.
+      // `paymentOrder` off (the lane ablation, D2350): each entity's list keeps its score order.
       const paymentAsk =
+        this.config.paymentOrder &&
         /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
           `${cue.raw} ${cue.text}`,
         );

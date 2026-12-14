@@ -69,6 +69,25 @@ describe("countNote (D2267): a windowed count ask is answered by the window's me
     expect(answer.answer).not.toContain("Dentist");
   });
 
+  test("`windowCount` off: no count leads the packet, the seats answer alone (the lane ablation, D2350)", async () => {
+    const question = "how many meetings do I have this week?";
+    const on = await setup([NOISE, WED, FRI, LATER]).ask({ ...ref(), question });
+    const off = await setup([NOISE, WED, FRI, LATER], { windowCount: false }).ask({ ...ref(), question });
+    expect(on.answer).toContain("holds 2 events");
+    expect(off.answer).not.toContain("holds");
+    // The zero too: an empty window says nothing of its own.
+    const empty = await setup([NOISE], { windowCount: false }).ask({ ...ref(), question });
+    expect(empty.answer).not.toContain("holds no events");
+  });
+
+  test("`monthWindows` off: a month names no window, so no count (the lane ablation, D2350)", async () => {
+    const question = "how many meetings do I have in November?";
+    const on = await setup([NOISE, WED, FRI, LATER]).ask({ ...ref(), question });
+    const off = await setup([NOISE, WED, FRI, LATER], { monthWindows: false }).ask({ ...ref(), question });
+    expect(on.answer).toContain("holds 1 event");
+    expect(off.answer).not.toContain("holds");
+  });
+
   test("a payment count names the window's payment records", async () => {
     const p = setup([NOISE, INVOICE]);
     const answer = await p.ask({ ...ref(), question: "how many payments did I make this week?" });

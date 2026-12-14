@@ -82,6 +82,16 @@ describe("spendWindow (D2239): a windowed spend enumeration is answered by the w
     );
   });
 
+  test("`spendWindow` off: the window's payments are no candidates, the words alone answer (the lane ablation, D2350)", async () => {
+    const on = await setup([NOISE, RECEIPT, INVOICE]).ask({ ...ref(), question: ASK });
+    const off = await setup([NOISE, RECEIPT, INVOICE], { spendWindow: false }).ask({ ...ref(), question: ASK });
+    expect(on.citations.map((c) => c.itemId)).toContain("mail:invoice");
+    const offIds = off.citations.map((c) => c.itemId);
+    expect(offIds).not.toContain("mail:invoice");
+    expect(offIds).not.toContain("mail:receipt");
+    expect(offIds).toContain("mail:noise");
+  });
+
   test("payment-free mail in the window stays out though it shares the words", async () => {
     const p = setup([FREE_NOTE, INVOICE]);
     const answer = await p.ask({ ...ref(), question: ASK });

@@ -349,8 +349,8 @@ describe("pushCandidatesSettled (D400, D404): fewer candidates when they settle 
     // Measured on the real corpus: "how many times did I pay OpenRouter?" cut to the settling two and the
     // count the agent gave was the packet's size, not the truth's — the third receipt sat settled-cut away.
     // The harness below drives candidatesOf directly: the model-gated start chain is not the thing tested.
-    const run = async (raw: string, fewer: number) => {
-      const p = setup({ pushCandidates: 4, pushCandidatesSettled: fewer });
+    const run = async (raw: string, fewer: number, enumerationUncut = true) => {
+      const p = setup({ pushCandidates: 4, pushCandidatesSettled: fewer, enumerationUncut });
       const anyP = p as unknown as {
         candidatesOf: (s: unknown, cue: unknown, gate: unknown, check: null) => { items: { item: { id: string } }[] };
       };
@@ -380,6 +380,11 @@ describe("pushCandidatesSettled (D400, D404): fewer candidates when they settle 
     // The enumeration: the complete set, whatever the cut.
     expect(await run("How many times did I pay Harlow?", 1)).toBe(4);
     expect(await run("How much did I pay Harlow?", 1)).toBe(4);
+    // A first/earliest ask is never cut either (D2261).
+    expect(await run("When was my first payment to Harlow?", 1)).toBe(4);
+    // `enumerationUncut` off (the lane ablation, D2350): the enumeration is cut as any other settled request.
+    expect(await run("How many times did I pay Harlow?", 1, false)).toBeLessThan(4);
+    expect(await run("When was my first payment to Harlow?", 1, false)).toBeLessThan(4);
   });
 
   test("the config check: a whole number, acting only with the push", () => {

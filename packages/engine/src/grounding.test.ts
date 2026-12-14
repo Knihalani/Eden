@@ -306,6 +306,18 @@ describe("review negatives (D44)", () => {
     expect(days("list my payments, top 10 of november 2025").length).toBe(30);
   });
 
+  test("`monthWindows` off: a month gives no window, days and weeks read as before (the lane ablation, D2350)", () => {
+    const off = (text: string) => [...(timeWindow(text, NOW, 0, { months: false })?.days ?? [])].sort();
+    expect(days("how much did I spend in november?").length).toBe(30);
+    expect(off("how much did I spend in november?")).toEqual([]);
+    expect(off("what did I send in january 2024?")).toEqual([]);
+    expect(off("october compared to november")).toEqual([]);
+    expect(off("what did I spend last month?")).toEqual([]);
+    expect(off("dinner tomorrow")).toEqual(days("dinner tomorrow"));
+    expect(off("book a call next week")).toEqual(days("book a call next week"));
+    expect(off("our call on 12 November")).toEqual(["2026-11-12"]);
+  });
+
   test("days are the user's days: a UTC-7 evening is still that day, not tomorrow", () => {
     const evening = Date.parse("2026-10-30T03:00:00Z"); // Thursday 20:00 at UTC-7
     expect([...timeWindow("what's on tonight?", evening, -420)!.days]).toEqual(["2026-10-29"]);

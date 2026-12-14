@@ -86,6 +86,73 @@ export interface EngineConfig {
    */
   contactEnumItems: number;
   /**
+   * `paymentOrder` (D2230, D2234–D2236, D2240, D2243, D2250, D2251): a payment ask ("what did I last pay X?",
+   * "which is cheaper, X or Y?") orders the items it already seats payment-shaped first — the payment's vocabulary
+   * in the title and an amount against it — in three places: the ask path's entity class (the vendor's own mail
+   * leading each class, then the window the ask names leading the class, D2243), the subject lane's picks, and
+   * each entity's list in the multi-entity round-robin. Candidacy is untouched: it only reorders. Off, the entity
+   * class keeps its coverage order (newest first still for a "last"/"latest" ask, D2216), the subject lane its
+   * pool order and the round-robin its score order. The generalisation plan's lane ablation (D2350).
+   */
+  paymentOrder: boolean;
+  /**
+   * `spendWindow` (D2239, D2240, D2260, the spend half of D2256): a spend ask over a named window and naming no
+   * entity ("how much did I spend in November?") makes the window's payment-shaped items candidates at
+   * `timedSynthesisScore`, sorts them ahead newest first (round-robin across the months a multi-month window names,
+   * D2260), and their flag opens the push's delivery gate. Off, such an ask gets no payment candidates, floor,
+   * ordering or gate opening: it is answered by its words alone. The generalisation plan's lane ablation (D2350).
+   */
+  spendWindow: boolean;
+  /**
+   * `windowCount` (D2267, D2268, D2272, D2273, D2291): a count, schedule or enumeration ask over a window (or a
+   * windowless payment enumeration naming an entity) gets the window's own measurement as the packet's lead — the
+   * count of events or payment records, the zero of an empty window, and an itemized digest for an ask for the
+   * list — on the ask path, in the push's packet and as the push's zero injection. Off, no computed count, zero or
+   * digest leads any packet: the seats answer alone. The generalisation plan's lane ablation (D2350).
+   */
+  windowCount: boolean;
+  /**
+   * `entityRoundRobin` (D2266): an ask naming two or more entities ("what did I pay DigitalOcean and
+   * Cloudflare?") orders the candidates by each entity's own rank first, so every entity's best leads before any
+   * entity's second. Off, the candidates keep their score order and one entity's items can fill every seat.
+   * The generalisation plan's lane ablation (D2350).
+   */
+  entityRoundRobin: boolean;
+  /**
+   * `entityTypos` (D2242, D2254): a question's lowercase word that is exactly a party the corpus knows (an org
+   * word the user's own senders vouch for, a person the corpus names) is an entity as its capitalised spelling
+   * would be, and a rare word one edit off a vouched org word is that org's typo, corrected. Off, neither applies:
+   * entities are what the capitalised-run extraction reads. The generalisation plan's lane ablation (D2350).
+   */
+  entityTypos: boolean;
+  /**
+   * `frameCarry` (D2255): an entity-swapping follow-up ("and what about Cloudflare?" after "what did I last pay
+   * Link?") carries the frame of the request before it — its terms less its entities' words — into its cue. Off,
+   * such a follow-up is read as the bare entity it names; the rest of `carry` (a follow-up naming nothing) is
+   * unchanged. The generalisation plan's lane ablation (D2350).
+   */
+  frameCarry: boolean;
+  /**
+   * `enumerationUncut` (D2257, D2261): an enumeration ("how many", "how much", "list all", "every payment") or a
+   * first/earliest ask is never cut to fewer candidates by `pushCandidatesSettled`. Off, those asks are cut like any
+   * other request its anchors settle. The generalisation plan's lane ablation (D2350).
+   */
+  enumerationUncut: boolean;
+  /**
+   * `timedFirst` (D2253, D2264): a when/what-time ask about a meeting reads the timed record (an item with a start)
+   * first in the subject lane, ahead of the mail about it. Off, the subject lane keeps the pool's order for them.
+   * The generalisation plan's lane ablation (D2350).
+   */
+  timedFirst: boolean;
+  /**
+   * `monthWindows` (D2238, D2260, D2329, D2331): a month is a time window — "this/last/next month", the bare
+   * "in November" (its nearest instance), every month a comparative join names ("October compared to November"),
+   * and a month with its year written beside it ("January 2024", "November of 2025"). Off, a month gives no
+   * window; days, weekdays, weeks, weekends, explicit dates and ranges read as before. The generalisation plan's
+   * lane ablation (D2350).
+   */
+  monthWindows: boolean;
+  /**
    * `bulkScore` (D2344): the ordering weight of bulk mail — the mailbox's own tab classification or a
    * newsletter-shaped title — beside anything personal. Measured live on a complete mailbox, promotions noise
    * seated ahead of the user's own threads for the person a question named, the phrasing family crediting a
@@ -1135,6 +1202,15 @@ export const DEFAULT_CONFIG: EngineConfig = {
   contactLane: true,
   contactLaneScore: 2,
   contactEnumItems: 20,
+  paymentOrder: true,
+  spendWindow: true,
+  windowCount: true,
+  entityRoundRobin: true,
+  entityTypos: true,
+  frameCarry: true,
+  enumerationUncut: true,
+  timedFirst: true,
+  monthWindows: true,
   bulkScore: 0.2,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,
