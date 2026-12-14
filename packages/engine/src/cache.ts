@@ -799,17 +799,6 @@ function recipientParts(value: string, delimiter = RECIPIENT_PART_DELIMITER): st
     .filter(Boolean);
 }
 
-/** A gathering's entries, semicolon-joined when the sources' own delimiter is present. */
-function recipientPartsOf(value: string, people = false): { parts: string[]; semicolonJoined: boolean } {
-  // Sources join a gathering's entries by semicolon. When one is present a comma is the unquoted display name's
-  // own ("Lee, Dana"), not another entry's delimiter; a comma-only field still reads commas as before.
-  const semicolonJoined = people && value.includes(";");
-  return {
-    parts: recipientParts(value, semicolonJoined ? PEOPLE_PART_DELIMITER : RECIPIENT_PART_DELIMITER),
-    semicolonJoined,
-  };
-}
-
 /** The recipients of one entry; a clipped or empty entry is none. */
 function recipientsOfPart(part: string, clippedTail: boolean, commasInDisplay = false): AddressingRecipient[] {
   // A header clipped inside an angle address is no recipient at all.
@@ -852,29 +841,36 @@ interface RecipientLinesState {
   lines: string[];
 }
 
-function recipientKey(display: string, email: string): string {
-  const name = display.replace(/\s+/g, " ").trim();
-  return email ? `@${email.toLowerCase()}` : name.toLowerCase();
+function recipientDisplay(display: string): string {
+  return display.replace(/\s+/g, " ").trim();
 }
 
-function indexRecipientPart(
-  part: string,
-  clippedTail: boolean,
-  state: RecipientLinesState,
-  carried: (needle: string) => boolean,
-  commasInDisplay = false,
-): void {
-  for (const { display, email } of recipientsOfPart(part, clippedTail, commasInDisplay)) {
-    const name = display.replace(/\s+/g, " ").trim();
-    const key = recipientKey(display, email);
-    if (!key || state.seen.has(key)) continue;
-    state.seen.add(key);
-    const missing = missingRecipientLine(name, email, carried);
-    const line = cappedRecipientLine(missing.line, email, missing.emailMissing, state.room);
-    if (!line) continue;
-    state.lines.push(line);
-    state.room -= line.length + 1;
+function recipientKey(display: string, email: string): string {
+  return email ? `@${email.toLowerCase()}` : recipientDisplay(display).toLowerCase();
+}
+
+/** The field's recipients once each, the copy with a display name standing for a bare-address duplicate. */
+function recipientsOfField(value: string, people = false): AddressingRecipient[] {
+  // Sources join a gathering's entries by semicolon. When one is present a comma is the unquoted display name's
+  // own ("Lee, Dana"), not another entry's delimiter; a comma-only field still reads commas as before.
+  const semicolonJoined = people && value.includes(";");
+  const delimiter = semicolonJoined ? PEOPLE_PART_DELIMITER : RECIPIENT_PART_DELIMITER;
+  const parts = recipientParts(value, delimiter);
+  const byKey = new Map<string, AddressingRecipient>();
+  for (const [index, part] of parts.entries()) {
+    // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
+    // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
+    const clippedTail = value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
+    for (const recipient of recipientsOfPart(part, clippedTail, semicolonJoined)) {
+      const key = recipientKey(recipient.display, recipient.email);
+      if (!key) continue;
+      const existing = byKey.get(key);
+      if (!existing || recipientDisplay(recipient.display).length > recipientDisplay(existing.display).length) {
+        byKey.set(key, recipient);
+      }
+    }
   }
+  return [...byKey.values()];
 }
 
 /** The recipient lines a structured field adds, capped whole and deduplicated across its entries. */
@@ -885,32 +881,23 @@ function recipientLines(
   people = false,
 ): string[] {
   const state: RecipientLinesState = { seen, room: RECIPIENT_INDEX_CHARS, lines: [] };
-  const { parts, semicolonJoined } = recipientPartsOf(value, people);
-  for (const [index, part] of parts.entries()) {
-    // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
-    // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
-    indexRecipientPart(
-      part,
-      value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1,
-      state,
-      carried,
-      semicolonJoined,
-    );
+  for (const { display, email } of recipientsOfField(value, people)) {
+    const name = recipientDisplay(display);
+    const key = recipientKey(display, email);
+    if (state.seen.has(key)) continue;
+    state.seen.add(key);
+    const missing = missingRecipientLine(name, email, carried);
+    const line = cappedRecipientLine(missing.line, email, missing.emailMissing, state.room);
+    if (!line) continue;
+    state.lines.push(line);
+    state.room -= line.length + 1;
   }
   return state.lines;
 }
 
 /** The field's distinct recipients: a repeated attendee is one person in the gathering, not a second seat. */
 function recipientCount(value: string, people = false): number {
-  const seen = new Set<string>();
-  const { parts, semicolonJoined } = recipientPartsOf(value, people);
-  for (const [index, part] of parts.entries()) {
-    const clippedTail = value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
-    for (const { display, email } of recipientsOfPart(part, clippedTail, semicolonJoined))
-      seen.add(recipientKey(display, email));
-  }
-  seen.delete("");
-  return seen.size;
+  return recipientsOfField(value, people).length;
 }
 
 /** A participant list this small is a meeting — intentional addressing exactly as a mail's recipients are.

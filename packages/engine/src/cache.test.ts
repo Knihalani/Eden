@@ -119,6 +119,22 @@ describe("recipient indexing (D2345)", () => {
     expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
   });
 
+  test("a bare attendee address does not hide the same attendee's display name", () => {
+    const cache = new ItemCache();
+    cache.put(alice, [
+      {
+        id: "cal:1",
+        sourceId: "cal",
+        ref: "1",
+        title: "Team standup",
+        text: "Weekly sync",
+        meta: { people: "dana@example.com; Dana Lee <dana@example.com>" },
+      },
+    ]);
+    const q = termIds("lee", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
+  });
+
   test("a recipient known only by display name indexes too", () => {
     const cache = new ItemCache();
     cache.put(alice, [
