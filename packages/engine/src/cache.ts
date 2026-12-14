@@ -833,6 +833,11 @@ interface RecipientLinesState {
   lines: string[];
 }
 
+function recipientKey(display: string, email: string): string {
+  const name = display.replace(/\s+/g, " ").trim();
+  return email ? `@${email.toLowerCase()}` : name.toLowerCase();
+}
+
 function indexRecipientPart(
   part: string,
   clippedTail: boolean,
@@ -841,7 +846,7 @@ function indexRecipientPart(
 ): void {
   for (const { display, email } of recipientsOfPart(part, clippedTail)) {
     const name = display.replace(/\s+/g, " ").trim();
-    const key = email ? `@${email.toLowerCase()}` : name.toLowerCase();
+    const key = recipientKey(display, email);
     if (!key || state.seen.has(key)) continue;
     state.seen.add(key);
     const missing = missingRecipientLine(name, email, carried);
@@ -864,6 +869,18 @@ function recipientLines(value: string, carried: (needle: string) => boolean, see
   return state.lines;
 }
 
+/** The field's distinct recipients: a repeated attendee is one person in the gathering, not a second seat. */
+function recipientCount(value: string): number {
+  const seen = new Set<string>();
+  const parts = recipientParts(value);
+  for (const [index, part] of parts.entries()) {
+    const clippedTail = value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
+    for (const { display, email } of recipientsOfPart(part, clippedTail)) seen.add(recipientKey(display, email));
+  }
+  seen.delete("");
+  return seen.size;
+}
+
 /** A participant list this small is a meeting — intentional addressing exactly as a mail's recipients are.
  * Past it the list is an audience: twenty attendees match any common first name by chance, the inversion of
  * the signal the lines exist to carry (the measured calendar noise, D2345). */
@@ -884,7 +901,7 @@ function indexedText(item: ContextItem): string {
   for (const k of ["to", "cc", "people"]) {
     const v = meta[k];
     if (typeof v !== "string" || v.length === 0) continue;
-    if (k === "people" && recipientParts(v).length > PEOPLE_INDEX_MAX) continue;
+    if (k === "people" && recipientCount(v) > PEOPLE_INDEX_MAX) continue;
     extra.push(...recipientLines(v, carried, seen));
   }
   return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
@@ -1689,7 +1706,10 @@ export class ItemCache {
       if (
         old &&
         old.item.title === item.title &&
-        ((old.item.text === item.text && old.item.meta?.to === item.meta?.to && old.item.meta?.cc === item.meta?.cc) ||
+        ((old.item.text === item.text &&
+          old.item.meta?.to === item.meta?.to &&
+          old.item.meta?.cc === item.meta?.cc &&
+          old.item.meta?.people === item.meta?.people) ||
           indexedText(old.item) === indexedText(item))
       ) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its

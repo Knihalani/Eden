@@ -70,6 +70,31 @@ describe("recipient indexing (D2345)", () => {
     expect(cache.search(alice, q.ids, q.n, 5)).toHaveLength(0);
   });
 
+  test("the gathering size counts distinct people: a repeated attendee takes no second seat", () => {
+    const cache = new ItemCache();
+    const people = [
+      "Robin Carter <robin@example.com>",
+      "Dana Lee <dana@example.com>",
+      "Robin Carter <robin@example.com>",
+      "sam@example.com",
+      "max@example.com",
+      "jo@example.com",
+      "rob@example.com",
+    ].join("; ");
+    cache.put(alice, [
+      {
+        id: "cal:1",
+        sourceId: "cal",
+        ref: "1",
+        title: "Team standup",
+        text: "Weekly sync",
+        meta: { people },
+      },
+    ]);
+    const q = termIds("lee", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
+  });
+
   test("a recipient known only by display name indexes too", () => {
     const cache = new ItemCache();
     cache.put(alice, [
@@ -103,6 +128,24 @@ describe("recipient indexing (D2345)", () => {
     expect(changed.map((i) => i.id)).toEqual(["mail:1"]);
     const after = termIds("rothenberg", cache.peekVocab(alice)!, false);
     expect(cache.search(alice, after.ids, after.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
+
+  test("participant hydration after the first copy re-indexes the event", () => {
+    const cache = new ItemCache();
+    const event: ContextItem = {
+      id: "cal:1",
+      sourceId: "cal",
+      ref: "1",
+      title: "Team standup",
+      text: "Weekly sync",
+    };
+    cache.put(alice, [event]);
+    const before = termIds("lee", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, before.ids, before.n, 5)).toHaveLength(0);
+
+    cache.put(alice, [{ ...event, meta: { people: "Dana Lee <dana@example.com>" } }]);
+    const after = termIds("lee", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, after.ids, after.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
   });
 
   test("a recipient the text already carries is not counted twice", () => {
