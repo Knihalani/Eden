@@ -70,7 +70,7 @@ import { priorScore, rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
 import { safeLine } from "./line";
 import { aliasExpand } from "./settle";
-import { contentTermIds, contentTerms, head, isStopword, termIds } from "./text";
+import { contentTermIds, contentTerms, head, isStopword, nearestTerm, termIds } from "./text";
 import type { Trace, UsageRecord } from "./trace";
 import { distinctiveTokens, type Outstanding } from "./usage";
 import { PartnerCore } from "./partner-core";
@@ -1055,6 +1055,21 @@ export abstract class PartnerDelivery extends PartnerCore {
     return out;
   }
 
+  /** `askSpell`: the copy's term one edit from each question word the copy does not hold (D2362). */
+  private spelled(s: Session, text: string, vocab: Vocab): number[] {
+    const cache = this.deps.cache;
+    const has = (id: number) => cache.hasTerm(s.scope, id);
+    const out: number[] = [];
+    for (const w of tokenize(text, new Vocab())) {
+      if ([...w].length < 4 || isStopword(w) || /\d/.test(w)) continue;
+      const own = vocab.lookup(w);
+      if (own >= 0 && has(own)) continue;
+      const fix = nearestTerm(w, vocab, has, (id) => cache.idfOf(s.scope, id));
+      if (fix >= 0 && !isStopword(vocab.term(fix))) out.push(fix);
+    }
+    return out;
+  }
+
   /**
    * Scores cached items for a cue: idf-weighted query coverage, plus a bonus when the item names a cue entity as
    * whole terms ("Al" never matches "also"). Both come from the cache's index: the item's text is never rescanned.
@@ -1080,6 +1095,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     // without them the item shares no term with the request and never ranks.
     const expanded = aliasExpand(cache.aliasTable(s.scope), cue.entities);
     const query = contentTermIds(`${cue.text} ${expanded.join(" ")}`, vocab);
+    // `askSpell` (D2362): a question word the copy never holds — "contarct", "reimbursment" — reads as the copy's own
+    // most common word one edit from it, beside the word itself.
+    if (this.config.askSpell) query.push(...this.spelled(s, cue.text, vocab));
     // `askExpand` (D2029): each of the question's content words stands for its stem-family in the index and its
     // phrasing family's words (`ASK_FAMILY`), one OR-group per word seeded by its own exact term (a compound like
     // "wi-fi" keeps its match). The search reads the union; each word's group then credits a doc holding any of its

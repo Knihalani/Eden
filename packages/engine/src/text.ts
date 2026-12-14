@@ -321,3 +321,41 @@ const isCutPoint = (c: number) => c <= 32 || c === 34 || c === 44 || c === 91 ||
 
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/gi;
 const PEM_END = /-----END [A-Z ]*PRIVATE KEY-----/i;
+
+/**
+ * The term one edit from `word` (a deletion, transposition, substitution or insertion, D2362) that `has` accepts,
+ * the most common of them by `idf` (lowest), or -1: a misspelt question word read as the copy's own word for it.
+ * The alphabet is a–z and the word's own letters, so a word in any script finds its neighbours.
+ */
+export function nearestTerm(
+  word: string,
+  vocab: Vocab,
+  has: (id: number) => boolean,
+  idf: (id: number) => number,
+): number {
+  const letters = [...new Set([..."abcdefghijklmnopqrstuvwxyz", ...word])];
+  const chars = [...word];
+  let best = -1;
+  let bestIdf = Infinity;
+  const consider = (candidate: string) => {
+    if (candidate === word) return;
+    const id = vocab.lookup(candidate);
+    if (id < 0 || !has(id)) return;
+    const w = idf(id);
+    if (w < bestIdf) {
+      bestIdf = w;
+      best = id;
+    }
+  };
+  for (let i = 0; i <= chars.length; i++) {
+    const before = chars.slice(0, i).join("");
+    const rest = chars.slice(i);
+    if (rest.length > 0) consider(before + rest.slice(1).join(""));
+    if (rest.length > 1) consider(before + rest[1] + rest[0] + rest.slice(2).join(""));
+    for (const c of letters) {
+      if (rest.length > 0) consider(before + c + rest.slice(1).join(""));
+      consider(before + c + rest.join(""));
+    }
+  }
+  return best;
+}

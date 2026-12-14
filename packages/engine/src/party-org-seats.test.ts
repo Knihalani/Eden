@@ -81,6 +81,8 @@ async function run(
     now: () => NOW,
     config: {
       askReader: true,
+      // Seat budgets are this suite's subject: the copy's tiny vocabulary would let spelling (D2362) read its words.
+      askSpell: false,
       readerPush: true,
       readerGate: true,
       pushCheck: options.check ?? true,

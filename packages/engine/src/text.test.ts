@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Vocab } from "@eden/primitives";
 import { ItemCache } from "./cache";
 import { classifySituation } from "./situation";
-import { contentTerms, distinctTermIds, extractEntities, isChatter, isChatterTerms } from "./text";
+import { contentTerms, distinctTermIds, extractEntities, isChatter, isChatterTerms, nearestTerm } from "./text";
 
 describe("extractEntities", () => {
   test("finds names, emails, handles, ids and quoted titles", () => {
@@ -102,5 +102,32 @@ describe("distinctTermIds", () => {
     expect([...distinctTermIds("zeta zeta alpha", b)].map((id) => b.term(id))).toEqual(["zeta", "alpha"]);
     expect(isChatterTerms("ok then", distinctTermIds("ok then", a), a)).toBe(true);
     expect(isChatterTerms("ok, Berlin", distinctTermIds("ok, Berlin", a), a)).toBe(false);
+  });
+});
+
+describe("nearestTerm (D2362)", () => {
+  const vocab = new Vocab();
+  const ids = Object.fromEntries(
+    ["contract", "contrast", "reimbursement", "flashback", "мама"].map((w) => [w, vocab.intern(w)]),
+  );
+  const held = new Set(Object.values(ids));
+  // "contract" is the commoner of the two one edit from "contarct"'s neighbours.
+  const idf = (id: number) => (id === ids.contract ? 1 : 2);
+  const near = (w: string, has = (id: number) => held.has(id)) => {
+    const id = nearestTerm(w, vocab, has, idf);
+    return id < 0 ? null : vocab.term(id);
+  };
+  test("a transposition, deletion, insertion or substitution away", () => {
+    expect(near("contarct")).toBe("contract");
+    expect(near("reimbursment")).toBe("reimbursement");
+    expect(near("flashbak")).toBe("flashback");
+    expect(near("contracts")).toBe("contract");
+  });
+  test("the word's own letters are in the alphabet", () => {
+    expect(near("мима")).toBe("мама");
+  });
+  test("nothing within one edit, or only terms the copy does not hold", () => {
+    expect(near("zebra")).toBeNull();
+    expect(near("contarct", () => false)).toBeNull();
   });
 });

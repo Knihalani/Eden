@@ -897,6 +897,12 @@ export interface EngineConfig {
    */
   groundedLead: boolean;
   /**
+   * A question word the user's copy never holds is read as the copy's most common word one edit from it ("contarct"
+   * → "contract"), beside itself (D2362). On in the default: the copy's own vocabulary is the dictionary, so it holds
+   * for any source and language, and blind questions gained on mail, forum and issues alike.
+   */
+  askSpell: boolean;
+  /**
    * The bulk demotion's engagement prong (D2346): a sender the user never wrote to, writing three times or more, is
    * read as bulk. Off in the default since D2360: in a work mailbox the colleague or list the user only reads is
    * most of the mail, and the answers with it. The mailbox's own bulk classification still demotes.
@@ -1411,6 +1417,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   entityLead: false,
   staleSibling: false,
   groundedLead: false,
+  askSpell: true,
   engagementBulk: false,
   askReader: true,
   askReaderPool: 15,

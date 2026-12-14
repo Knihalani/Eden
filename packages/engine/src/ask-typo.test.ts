@@ -79,9 +79,16 @@ describe("D2254: the typo of a vouched organisation is the entity, corrected", (
     // A question whose only evidence is the vendor's name: corrected, it composes the vendor's items.
     const question = "anything new from cloudlfare?";
     const on = await partner(cloudflareItems).ask({ ...ref, question });
-    const off = await partner(cloudflareItems, { entityTypos: false }).ask({ ...ref, question });
+    const off = await partner(cloudflareItems, { entityTypos: false, askSpell: false }).ask({ ...ref, question });
     const offIds = off.citations.map((c) => c.itemId);
     expect(on.citations.map((c) => c.itemId)).toContain("mail:cf3");
     expect(offIds).not.toContain("mail:cf3");
+  });
+
+  test("the copy's own spelling recovers the vendor without the entity lane (D2362)", async () => {
+    // `askSpell` reads the question's unheld word as the copy's nearest held word: no entity list, no vouching.
+    const question = "anything new from cloudlfare?";
+    const spelled = await partner(cloudflareItems, { entityTypos: false }).ask({ ...ref, question });
+    expect(spelled.citations.map((c) => c.itemId)).toContain("mail:cf3");
   });
 });

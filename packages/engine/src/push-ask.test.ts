@@ -310,7 +310,8 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
     const poolFor = async (text: string) => {
       const pools: PushPoolReport[] = [];
       const p = setup(
-        { ...gated, pushAsk: true, pushCandidates: 3, askExpand: true },
+        // Spelling off (D2362): in a two-item copy "send" is one edit from "seed", which this test does not isolate.
+        { ...gated, pushAsk: true, pushCandidates: 3, askExpand: true, askSpell: false },
         says(["Investor privacy", "Backing update"]),
         pools,
         items,
