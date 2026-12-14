@@ -1055,6 +1055,24 @@ describe("renderPacket with focus", () => {
     }
   });
 
+  test("a writer named without an address is still named (D2353)", () => {
+    // A forum's poster, a tracker's reporter: a name and no mailbox. Before, the line said the date and no one.
+    const post = (from: string) => ({ ...item("p", "Escrow alternatives", "Use a third party."), meta: { from } });
+    expect(renderPacket([post("Valorum")], { maxBytes: 1_200 })).toContain(
+      "Escrow alternatives (by Valorum, 2026-10-26):",
+    );
+    expect(renderPacket([post("Dana Lee <dana@x.example>")], { maxBytes: 1_200 })).toContain(
+      "(by Dana Lee, 2026-10-26)",
+    );
+    // Not a name's shape, or the user's own name: no one is said.
+    expect(renderPacket([post("undisclosed-recipients:;")], { maxBytes: 1_200 })).toContain(
+      "Escrow alternatives (2026-10-26):",
+    );
+    expect(renderPacket([post("Robin Carter")], { maxBytes: 1_200, userIs: "Robin Carter" })).toContain(
+      "Escrow alternatives (2026-10-26):",
+    );
+  });
+
   test("a title of whitespace alone is no title", () => {
     // The item's date tag stands in for the missing title (D2352); no empty title is printed before it.
     expect(renderPacket([item("w", " \n ", "Quote is 18k.")], { maxBytes: 1_200 })).toContain(

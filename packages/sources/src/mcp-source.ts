@@ -644,14 +644,18 @@ const MAX_TIME = Date.UTC(2100, 0, 1);
 
 /** A timestamp as epoch ms: an ISO or RFC 2822 string, or epoch seconds or milliseconds (as a number or a string). */
 export function epochOf(v: unknown): number | undefined {
-  let t: number | undefined;
+  const t = rawEpochOf(v);
+  return t !== undefined && Number.isFinite(t) && t >= MIN_TIME && t < MAX_TIME ? Math.round(t) : undefined;
+}
+
+/** `epochOf` before its range check: seconds or milliseconds since the epoch, or a parsed date string. */
+function rawEpochOf(v: unknown): number | undefined {
   if (typeof v === "number" || (typeof v === "string" && /^\d{9,13}(\.\d+)?$/.test(v))) {
     const n = Number(v);
-    t = n > 1e11 ? n : n * 1000;
-  } else if (typeof v === "string" && /\d{4}/.test(v) && /[a-z]{3}|\d{4}-\d{2}-\d{2}/i.test(v)) {
-    t = Date.parse(v);
+    return n > 1e11 ? n : n * 1000;
   }
-  return t !== undefined && Number.isFinite(t) && t >= MIN_TIME && t < MAX_TIME ? Math.round(t) : undefined;
+  if (typeof v === "string" && /\d{4}/.test(v) && /[a-z]{3}|\d{4}-\d{2}-\d{2}/i.test(v)) return Date.parse(v);
+  return undefined;
 }
 
 /** When the row was last changed (or, failing that, written), from its own timestamp keys (D2352). */
@@ -717,31 +721,39 @@ const ROLE_KEYS: Record<string, string[]> = {
  */
 function collectPerson(v: unknown, into: string[], keepSelf = false): void {
   if (into.length >= 30) return;
-  if (typeof v === "string" && v.trim()) {
-    // A many-in-one string ("a@x, b@x") is entries, not one entry: capped whole it would drop every recipient
-    // past 200 characters, and the thread key reads them all. A delimiter inside quotes is the name's own
-    // ("Lee, Dana" <d@x> splits at nothing), and the quotes are syntax, not the name — stripped here so a full
-    // name matches downstream.
-    for (const part of v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
-      if (into.length >= 30) return;
-      const entry = part.trim().replace(/"/g, "");
-      // An opaque platform id ("U012AB3CD", a numeric user id) names nobody a question or a reader can use.
-      if (entry && !/^(?:[A-Z][A-Z0-9]{7,}|\d+)$/.test(entry)) into.push(entry.slice(0, 200));
-    }
-  } else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
+  if (typeof v === "string" && v.trim()) collectPeopleString(v, into);
+  else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
   else if (v && typeof v === "object" && (keepSelf || !(v as Row).self)) {
-    const p = v as Row;
-    // A person object's name under the keys APIs use (D2352): Stack Exchange's `display_name`, GitHub's `login`,
-    // a `username`, `handle` or `real_name`. A number (an id) is not a name.
-    const name = [p.displayName, p.display_name, p.name, p.real_name, p.login, p.username, p.handle].find(
-      (x): x is string => typeof x === "string" && x.trim() !== "",
-    );
-    const email = str(p.email) ?? str(p.address) ?? str(p.email_address) ?? "";
-    let entry: string;
-    if (email) entry = name ? `${name} <${email}>` : email;
-    else entry = name ?? "";
+    const entry = personEntry(v as Row);
     if (entry) into.push(entry.slice(0, 200));
   }
+}
+
+/**
+ * A many-in-one string ("a@x, b@x") is entries, not one entry: capped whole it would drop every recipient past 200
+ * characters, and the thread key reads them all. A delimiter inside quotes is the name's own ("Lee, Dana" <d@x>
+ * splits at nothing), and the quotes are syntax, not the name — stripped here so a full name matches downstream.
+ */
+function collectPeopleString(v: string, into: string[]): void {
+  for (const part of v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
+    if (into.length >= 30) return;
+    const entry = part.trim().replace(/"/g, "");
+    // An opaque platform id ("U012AB3CD", a numeric user id) names nobody a question or a reader can use.
+    if (entry && !/^(?:[A-Z][A-Z0-9]{7,}|\d+)$/.test(entry)) into.push(entry.slice(0, 200));
+  }
+}
+
+/**
+ * A person object's entry: its name under the keys APIs use (D2352: Stack Exchange's `display_name`, GitHub's
+ * `login`, a `username`, `handle` or `real_name`; a number, an id, is not a name), with its address when it has one.
+ */
+function personEntry(p: Row): string {
+  const name = [p.displayName, p.display_name, p.name, p.real_name, p.login, p.username, p.handle].find(
+    (x): x is string => typeof x === "string" && x.trim() !== "",
+  );
+  const email = str(p.email) ?? str(p.address) ?? str(p.email_address) ?? "";
+  if (!email) return name ?? "";
+  return name ? `${name} <${email}>` : email;
 }
 
 /** The row's writer and recipients by role, in the same entry form as `people` — only the keys it carries. */

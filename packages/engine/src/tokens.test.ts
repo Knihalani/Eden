@@ -167,7 +167,11 @@ describe("compactAsk and askDedup through the engine", () => {
 
   test("compactAsk cuts the answer to the parts that bear on the question; the citations are unchanged", async () => {
     const off = await partner({}, policy).ask({ ...scope, sessionId: "s", question: po });
-    const on = await partner({ compactAsk: true }, policy).ask({ ...scope, sessionId: "s", question: po });
+    const on = await partner({ compactAsk: true, askSpare: false }, policy).ask({
+      ...scope,
+      sessionId: "s",
+      question: po,
+    });
     expect(on.citations).toEqual(off.citations);
     expect(off.answer).toContain("Bikes go in the basement rack.");
     expect(on.answer).toContain("need two quotes and CFO sign-off");
@@ -221,7 +225,7 @@ describe("compactAsk and askDedup through the engine", () => {
         "Corrections go through the office of the plan clerk before posting. " +
         "Zebra quotas reset in March.",
     };
-    const p = partner({ compactAsk: true, askDedup: true, compactParts: true }, rows);
+    const p = partner({ compactAsk: true, askDedup: true, compactParts: true, askSpare: false }, rows);
     const q = "zebra quotas";
     const first = await p.ask({ ...scope, sessionId: "a", question: q });
     expect(first.answer).toContain("Zebra quotas reset in March.");

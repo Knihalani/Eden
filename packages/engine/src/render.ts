@@ -184,6 +184,17 @@ function partyOf(
   return "";
 }
 
+/**
+ * A writer named without an address (D2353): a forum's poster, a tracker's reporter, a chat's sender carry a name and
+ * no mailbox, which `addressPairs` reads as no party at all — the line said the post's date and not who wrote it.
+ * Only a name's shape: one line, no address, header or list punctuation; the user's own name is still no one.
+ */
+function bareName(value: string, own: (display: string, email: string) => boolean): string {
+  const name = value.trim();
+  if (!name || name.length > 60 || /[@<>:;,\n]/.test(name) || own(name, "")) return "";
+  return safeLine(truncateUtf8(name, 40));
+}
+
 function counterpartyOf(
   meta: Record<string, string> | undefined,
   identity: OwnIdentity,
@@ -212,27 +223,30 @@ function tagOf(
   book?: ReadonlyMap<string, string>,
   withDate = true,
 ): string {
-  const meta = item.meta;
-  let who = "";
-  if (meta?.to || meta?.cc) {
-    const whom = counterpartyOf(meta, identity, book);
-    if (whom) who = `with ${whom}`;
-  } else if (meta?.from) {
-    const writer = partyOf(meta.from, (d, e) => ownParty(d, e, identity), book);
-    if (writer) who = `by ${writer}`;
-  } else if (meta) {
-    const whom = counterpartyOf(meta, identity, book);
-    if (whom) who = `with ${whom}`;
+  const tag = [whoOf(item.meta, identity, book), withDate ? dayOf(item) : ""].filter(Boolean).join(", ");
+  return tag ? ` (${tag})` : "";
+}
+
+/** `tagOf`'s party: "with X" for an addressed item, "by W" for one only written, or nothing. */
+function whoOf(meta: Record<string, string> | undefined, identity: OwnIdentity, book?: ReadonlyMap<string, string>) {
+  if (!meta) return "";
+  if (!meta.to && !meta.cc && meta.from) {
+    const own = (d: string, e: string) => ownParty(d, e, identity);
+    const writer = partyOf(meta.from, own, book) || bareName(meta.from, own);
+    return writer ? `by ${writer}` : "";
   }
-  const start = meta?.start && /^\d{4}-\d{2}-\d{2}/.test(meta.start) ? meta.start.slice(0, 10) : "";
+  const whom = counterpartyOf(meta, identity, book);
+  return whom ? `with ${whom}` : "";
+}
+
+/** `tagOf`'s day: an event's start, otherwise when the item last changed. */
+function dayOf(item: { meta?: Record<string, string>; updatedAt?: number }): string {
+  const start = item.meta?.start;
+  if (start && /^\d{4}-\d{2}-\d{2}/.test(start)) return start.slice(0, 10);
   const at = item.updatedAt;
   // A time before 1990 is a placeholder (0, a parse of nothing), not when anything was written.
-  const date = !withDate
-    ? ""
-    : start ||
-      (at !== undefined && Number.isFinite(at) && at >= PLAUSIBLE_TIME ? new Date(at).toISOString().slice(0, 10) : "");
-  const tag = [who, date].filter(Boolean).join(", ");
-  return tag ? ` (${tag})` : "";
+  if (at === undefined || !Number.isFinite(at) || at < PLAUSIBLE_TIME) return "";
+  return new Date(at).toISOString().slice(0, 10);
 }
 
 const PLAUSIBLE_TIME = Date.UTC(1990, 0, 1);
@@ -334,6 +348,12 @@ export function renderPacket(
     /** `densePacket`: compaction drops the title's echo, run-in footers and known attendees (`messageParts`). */
     dense?: boolean;
     /**
+     * `askSpare` (D2353): with `focus`, the room the items after this one would not use at `itemBytes` each goes to
+     * this one, best-ranked first, so the top match is said fully rather than cut at the same excerpt as the tenth.
+     * Off: every item is cut at `itemBytes`.
+     */
+    spare?: boolean;
+    /**
      * `askDedup`: the words this session already showed the agent for an item (`Session.shown`), or undefined for
      * one not shown. Such an item says only its parts with a word not shown, or `SHOWN` when it has none.
      */
@@ -393,7 +413,7 @@ export function renderPacket(
   // An item's text as the packet says it, or null for its own text, read only when the size loop below reaches the
   // item (D1931): an item past the packet's cut is never compacted. Item k's text depends only on the items before it
   // (`shown`), so reading them in order as the loop goes gives each text the loop reads, as reading all first did.
-  let sayOf: ((item: ContextItem) => string | null) | undefined;
+  let sayOf: ((item: ContextItem, budget?: number) => string | null) | undefined;
   if (before && !options.focus) {
     // Not compacted: an item shown before keeps its message's parts with something new, in its own words and order.
     sayOf = (item) => {
@@ -416,7 +436,7 @@ export function renderPacket(
     // test reads `shown` for the items after it, so the last item read adds nothing. Words of one character too:
     // `saysUnknown` asks of them for a part holding no longer word (D2022).
     let last: { title: string[]; text: string } | null = null;
-    sayOf = (item) => {
+    sayOf = (item, budget = each) => {
       if (last) {
         for (const w of last.title) shown.add(w);
         for (const w of wordsIn(last.text.toLowerCase())) shown.add(w);
@@ -435,10 +455,10 @@ export function renderPacket(
       let held: string;
       if (prior && !saysNew(parts)) {
         const rest = unknownParts(all, (w) => own.has(w) || shown.has(w));
-        held = pick(rest.parts, rest.keys, focus, Math.min(each, SHOWN_EXTRACT), focusAll, focusWords);
+        held = pick(rest.parts, rest.keys, focus, Math.min(budget, SHOWN_EXTRACT), focusAll, focusWords);
         text = held ? `${SHOWN} ${held}` : SHOWN;
       } else {
-        text = pick(parts, keys, focus, each, focusAll, focusWords);
+        text = pick(parts, keys, focus, budget, focusAll, focusWords);
         held = text;
       }
       options.onParts?.(item, parts, text);
@@ -508,6 +528,10 @@ export function renderPacket(
   const reserveCap = Math.floor(maxBytes / 2);
   const reserve = new Array<number>(items.length + 1).fill(0);
   for (let j = items.length - 1; j >= 0; j--) reserve[j] = Math.min(reserveCap, reserve[j + 1]! + bareCost[j]!);
+  // `spare` (D2353): what the items after k would take at the excerpt size, beyond the bare line the reserve holds.
+  const excerpt = options.itemBytes ?? 320;
+  const later = new Array<number>(items.length + 1).fill(0);
+  if (options.spare && options.focus) for (let j = items.length - 1; j >= 0; j--) later[j] = later[j + 1]! + excerpt;
   let k = 0;
   for (; k < items.length; k++) {
     const room = maxBytes - bytes - 1 - reserve[k + 1]!;
@@ -531,7 +555,8 @@ export function renderPacket(
       continue;
     }
     if (!compacting && room < 40) break;
-    const say = sayOf ? sayOf(item) : null;
+    const spare = options.spare && options.focus ? Math.max(excerpt, room - later[k + 1]!) : undefined;
+    const say = sayOf ? sayOf(item, spare) : null;
     const text = say ?? item.text;
     // The reader's bearing is model text read from the item (bounded by `parseReader`), given the item as said.
     const note = options.note?.(say === null ? item : { ...item, text });

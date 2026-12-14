@@ -114,3 +114,21 @@ in the answer text in any common form, else the evidence span (score.ts). Paired
 
 Totals after: dev cited 55.0, answered 43.0; test cited 50.1, answered 41.3. The gains are on two source kinds and no
 locked-test score fell, so it meets D2350's rule.
+
+## Follow-up: excerpts and bare-name writers (D2353)
+
+On dev, 11 of the 16 found-but-not-shown cases were the top citation, cut at the same 320 bytes as every other item
+while the answer used about half its 4 KB. `askSpare` gives each item the room the items below it would not use at 320
+bytes each, so the top match is said fully. The forum's lines also lacked their writer: a `from` with a name and no
+address read as no one. Paired against D2352:
+
+|             | answered            | shown              | cited |
+| ----------- | ------------------- | ------------------ | ----- |
+| dev forum   | +11.3 [+1.3, +23.8] | +3.8               | 0.0   |
+| dev mail    | +4.4 [+1.9, +6.9]   | +5.9 [+2.8, +9.4]  | 0.0   |
+| test forum  | +8.1 [+2.5, +15.6]  | +6.3 [+1.3, +12.5] | 0.0   |
+| test issues | +9.4 [+3.1, +17.5]  | +3.1               | 0.0   |
+| test mail   | +4.6 [+2.3, +7.3]   | +6.1 [+3.2, +9.2]  | 0.0   |
+
+Totals after: dev cited 55.0, answered 48.8; test cited 50.1, answered 47.2. Fifty test asks are better and one is
+worse. The worst-wording score did not move: the indirect wording, which retrieval misses, sets it.

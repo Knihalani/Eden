@@ -616,6 +616,11 @@ export interface EngineConfig {
   cardsEconomy: boolean;
   /** With `compactAsk`: each item of an ask's answer at most this many bytes. */
   askItemBytes: number;
+  /**
+   * With `compactAsk` (D2353): the answer's room the later items would not use at `askItemBytes` each goes to the
+   * best-ranked items first, so the top match is said fully. Off: every item is cut at `askItemBytes`.
+   */
+  askSpare: boolean;
   /** The ranked candidates whose facts the lab's candidate dump holds (`onCandidates`), best first. */
   decideCandidates: number;
   /** Probe parts switched off, for ablations: "day", "people", "org", "topic", "seats", "clash". */
@@ -1245,6 +1250,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   cardsEconomy: true,
   cardItems: 1,
   askItemBytes: 320,
+  askSpare: true,
   decideCandidates: 64,
   maxEventChars: 32_000,
   revisionNotice: true,

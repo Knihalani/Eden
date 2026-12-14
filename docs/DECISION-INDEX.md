@@ -130,6 +130,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2350 | 2026-12-14 | Adopted: generalisation first — no new question-shape or source-specific special case until the generalisation benchmark's ablation reports. | adopted |
 | D2351 | 2026-12-14 | Finding: the generalisation baseline — the narrow lanes are inert on blind questions, wording and unfamiliar sources are the gaps. | finding |
 | D2352 | 2026-12-14 | Adopted: an unfamiliar source's items carry their time and writer, and every item line names them. | adopted |
+| D2353 | 2026-12-14 | Adopted: an ask's answer gives its spare room to the best-ranked items (`askSpare`, on), and a writer named without an address is named. | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |

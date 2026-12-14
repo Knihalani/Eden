@@ -8,11 +8,11 @@ import { ITEM_GONE } from "./partner-verdict";
 // source read; no search, no model, nothing charged.
 
 const NOW = Date.parse("2026-10-27T09:00:00Z");
-const partner = (items: { ref: string; title: string; text: string }[]) =>
+const partner = (items: { ref: string; title: string; text: string }[], config: Record<string, unknown> = {}) =>
   corePartner({
     sources: async () => [new StaticSource("mail", "mail", items)],
     now: () => NOW,
-    config: { confidentScore: 99, fallbackMatchedTerms: 99, compactAsk: true },
+    config: { confidentScore: 99, fallbackMatchedTerms: 99, compactAsk: true, askSpare: false, ...config },
   });
 const ref = { tenantId: "t", userId: "u", sessionId: "s" };
 
@@ -38,6 +38,30 @@ describe("A2: the `item` ask returns a cited item in full", () => {
     expect(again.answer).toContain("Harlow invoice");
     expect(again.usedModel).toBe(false);
     expect(again.costUsd).toBe(0);
+  });
+
+  test("askSpare (D2353): the room later items would not use goes to the top item, so its tail is said", async () => {
+    const tail = "the venue deposit cleared on the last day of October";
+    const text =
+      `Harlow invoice dispute update. ` +
+      Array.from({ length: 40 }, (_, i) => `Catering note ${i} for the venue team. `).join("") +
+      tail;
+    const items = [
+      { ref: "m1", title: "Harlow invoice", text },
+      {
+        ref: "m2",
+        title: "Harlow invoice copy",
+        text: `Harlow invoice resent. ${"Filler line for the copy. ".repeat(30)}`,
+      },
+    ];
+    const cut = await partner(items).ask({ ...ref, question: "Harlow invoice" });
+    const spare = await partner(items, { askSpare: true }).ask({ ...ref, question: "Harlow invoice" });
+    expect(spare.citations).toEqual(cut.citations);
+    expect(cut.answer).not.toContain(tail);
+    expect(spare.answer).toContain(tail);
+    // The later item keeps its excerpt: the spare is what it would not use, never its own line.
+    expect(spare.answer).toContain("Harlow invoice resent.");
+    expect(Buffer.byteLength(spare.answer)).toBeLessThanOrEqual(4_100);
   });
 
   test("the item ask reads the cache alone: no connector list, no search, nothing charged", async () => {

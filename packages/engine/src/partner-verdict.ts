@@ -6137,6 +6137,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ? {
             focus: focusOf(cue),
             itemBytes: this.config.askItemBytes,
+            spare: this.config.askSpare,
             // No `year`: an answer's dates stay as the source wrote them, as they did whole ("9 Oct 2026").
             self: this.deps.cache.selfOf(s.scope),
             dense,
