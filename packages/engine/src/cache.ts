@@ -796,6 +796,14 @@ function recipientParts(value: string): string[] {
     .filter(Boolean);
 }
 
+/** How many recipients a structured field names, for the crowd test. Every angle address is exactly one,
+ * whatever its display name's punctuation ("Lee, Dana <dana@x>" is one person, not two); a bare list has no
+ * such ambiguity to read, so its entries count as split. */
+function peopleCount(value: string): number {
+  const angled = value.split("<").length - 1;
+  return angled > 0 ? angled : recipientParts(value).length;
+}
+
 /** The recipients of one entry; a clipped or empty entry is none. */
 function recipientsOfPart(part: string, clippedTail: boolean): AddressingRecipient[] {
   // A header clipped inside an angle address is no recipient at all.
@@ -884,7 +892,7 @@ function indexedText(item: ContextItem): string {
   for (const k of ["to", "cc", "people"]) {
     const v = meta[k];
     if (typeof v !== "string" || v.length === 0) continue;
-    if (k === "people" && recipientParts(v).length > PEOPLE_INDEX_MAX) continue;
+    if (k === "people" && peopleCount(v) > PEOPLE_INDEX_MAX) continue;
     extra.push(...recipientLines(v, carried, seen));
   }
   return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
@@ -1689,7 +1697,10 @@ export class ItemCache {
       if (
         old &&
         old.item.title === item.title &&
-        ((old.item.text === item.text && old.item.meta?.to === item.meta?.to && old.item.meta?.cc === item.meta?.cc) ||
+        ((old.item.text === item.text &&
+          old.item.meta?.to === item.meta?.to &&
+          old.item.meta?.cc === item.meta?.cc &&
+          old.item.meta?.people === item.meta?.people) ||
           indexedText(old.item) === indexedText(item))
       ) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its

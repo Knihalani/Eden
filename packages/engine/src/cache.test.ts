@@ -70,6 +70,44 @@ describe("recipient indexing (D2345)", () => {
     expect(cache.search(alice, q.ids, q.n, 5)).toHaveLength(0);
   });
 
+  test("a surname-first display name is one attendee, not two: comma names keep a small meeting indexing", () => {
+    const cache = new ItemCache();
+    const event: ContextItem = {
+      id: "cal:2",
+      sourceId: "cal",
+      ref: "2",
+      title: "Weekly sync",
+      text: "Mentoring",
+      meta: {
+        people: [
+          "Lee, Dana <dana@example.com>",
+          "Webb, Sam <sam@example.com>",
+          "Parr, Jo <jo@example.com>",
+        ].join(", "),
+      },
+    };
+    cache.put(alice, [event]);
+    const q = termIds("dana", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:2"]);
+  });
+
+  test("an attendee-only change reindexes: the removed name falls out, the added one lands", () => {
+    const cache = new ItemCache();
+    const base = {
+      id: "cal:3",
+      sourceId: "cal",
+      ref: "3",
+      title: "Weekly sync",
+      text: "Mentoring",
+    };
+    cache.put(alice, [{ ...base, meta: { people: "Dana Lee <dana@example.com>" } } as ContextItem]);
+    cache.put(alice, [{ ...base, meta: { people: "Sam Webb <sam@example.com>" } } as ContextItem]);
+    const dana = termIds("dana", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, dana.ids, dana.n, 5)).toHaveLength(0);
+    const sam = termIds("webb", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, sam.ids, sam.n, 5).map((h) => h.item.id)).toEqual(["cal:3"]);
+  });
+
   test("a recipient known only by display name indexes too", () => {
     const cache = new ItemCache();
     cache.put(alice, [
