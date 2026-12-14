@@ -34,8 +34,20 @@ function perQuestion(
   return out;
 }
 
+type PerQuestion = ReturnType<typeof perQuestion>;
+
 const load = (name: string) =>
   perQuestion((JSON.parse(readFileSync(join(genDir(), "runs", `${name}.json`), "utf8")) as { rows: Row[] }).rows);
+
+/** The questions both runs hold, keyed by split and by split and source kind. */
+function groupsOf(base: PerQuestion, other: PerQuestion): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const [k, q] of base) {
+    if (!other.has(k)) continue;
+    for (const g of [q.split, `${q.split} ${q.src}`]) groups.set(g, [...(groups.get(g) ?? []), k]);
+  }
+  return groups;
+}
 
 const fmt = (c: ReturnType<typeof meanCi>) => {
   const p = (x: number) => `${x >= 0 ? "+" : ""}${(100 * x).toFixed(1)}`;
@@ -49,16 +61,12 @@ if (import.meta.main) {
   for (const arm of arms) {
     const other = load(arm);
     console.log(`\n${arm} − ${baseName} (paired by question; points)`);
-    const groups = new Map<string, string[]>();
-    for (const [k, q] of base) {
-      if (!other.has(k)) continue;
-      for (const g of [q.split, `${q.split} ${q.src}`]) groups.set(g, [...(groups.get(g) ?? []), k]);
-    }
-    for (const [g, keys] of [...groups].sort()) {
+    for (const [g, keys] of [...groupsOf(base, other)].sort()) {
       const d = (f: (x: NonNullable<ReturnType<typeof base.get>>) => number) =>
         meanCi(keys.map((k) => f(other.get(k)!) - f(base.get(k)!)));
       console.log(
-        `  ${g.padEnd(22)} cited ${fmt(d((x) => x.mean.cited))}  shown ${fmt(d((x) => x.mean.shown))}  answered ${fmt(d((x) => x.mean.answered))}  worst ${fmt(d((x) => x.worst))}  n=${keys.length}`,
+        `  ${g.padEnd(22)} cited ${fmt(d((x) => x.mean.cited))}  shown ${fmt(d((x) => x.mean.shown))}` +
+          `  answered ${fmt(d((x) => x.mean.answered))}  worst ${fmt(d((x) => x.worst))}  n=${keys.length}`,
       );
     }
   }

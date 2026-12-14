@@ -8,8 +8,9 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ContextItem } from "@eden/protocol";
 import { Rng } from "../rng";
-import { genDir, itemCount, writeCorpus, type Corpus } from "./corpus";
+import { genDir, itemCount, writeCorpus, type Corpus, type CorpusSource } from "./corpus";
 import { enronCorpus } from "./enron";
 import { githubIssuesCorpus, stackExchangeCorpus } from "./public";
 import { SPLITS, type Split } from "./splits";
@@ -39,15 +40,27 @@ export function packetOf(corpus: Corpus, n: number, seed: number): PacketItem[] 
   };
   draw(newest, Math.ceil(n / 3));
   draw(usable, n);
-  return [...picked.values()].map(({ s, i }) => ({
+  return [...picked.values()].map(({ s, i }) => packetItem(s, i, corpus.now));
+}
+
+/** One item as a writer sees it: its key, kind, title, date, people and an excerpt. */
+function packetItem(s: CorpusSource, i: ContextItem, now: number): PacketItem {
+  return {
     key: i.id,
     kind: s.kind,
     title: i.title,
-    date: new Date(i.updatedAt ?? corpus.now).toISOString().slice(0, 16).replace("T", " "),
+    date: new Date(i.updatedAt ?? now).toISOString().slice(0, 16).replace("T", " "),
+    ...peopleOf(i),
+    text: i.text.replace(/\s+\n/g, "\n").slice(0, 1500),
+  };
+}
+
+/** An item's sender (or author) and recipients, where it has them. */
+function peopleOf(i: ContextItem): { from?: string; to?: string } {
+  return {
     ...(i.meta?.from || i.meta?.author ? { from: i.meta?.from ?? i.meta?.author } : {}),
     ...(i.meta?.to ? { to: i.meta.to.slice(0, 300) } : {}),
-    text: i.text.replace(/\s+\n/g, "\n").slice(0, 1500),
-  }));
+  };
 }
 
 export function buildCorpus(raw: string, spec: Split["corpora"][number]): Corpus {

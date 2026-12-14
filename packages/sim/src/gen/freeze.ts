@@ -9,21 +9,15 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readCorpus } from "./corpus";
-import { QUESTIONS_DIR } from "./run";
+import { corpusIdOf, QUESTIONS_DIR } from "./run";
 import { WORDINGS, type Question, type QuestionSet } from "./score";
-import { SPLITS } from "./splits";
+import { SPLITS, type Split } from "./splits";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 export function validate(set: QuestionSet): { kept: Question[]; dropped: { id: string; why: string }[] } {
   const corpus = readCorpus(set.corpus);
-  const split = SPLITS.find((s) =>
-    s.corpora.some(
-      (c) =>
-        set.corpus ===
-        (c.origin === "stackexchange" ? `stackexchange:${c.name}.stackexchange.com` : `${c.origin}:${c.name}`),
-    ),
-  );
+  const split = SPLITS.find((s) => s.corpora.some((c) => set.corpus === corpusIdOf(c)));
   if (!split) throw new Error(`${set.corpus}: in no split`);
   const items = new Map(
     corpus.sources.flatMap((s) => s.items.map((i) => [i.id, squash(`${i.title}\n${i.text}`)] as const)),
@@ -31,23 +25,28 @@ export function validate(set: QuestionSet): { kept: Question[]; dropped: { id: s
   const kept: Question[] = [];
   const dropped: { id: string; why: string }[] = [];
   for (const q of set.questions) {
-    const why = !split.kinds.includes(q.kind)
-      ? `kind ${q.kind} not in ${split.name}`
-      : !Array.isArray(q.gold) || q.gold.length === 0 || (q.kind !== "list" && q.gold.length !== 1)
-        ? "gold count"
-        : q.gold.find((g) => !items.has(g))
-          ? `gold ${q.gold.find((g) => !items.has(g))} not in corpus`
-          : !Array.isArray(q.evidence) || q.evidence.length !== q.gold.length
-            ? "evidence count"
-            : q.gold.findIndex((g, i) => !items.get(g)!.includes(squash(q.evidence[i]!))) >= 0
-              ? `evidence not verbatim in ${q.gold[q.gold.findIndex((g, i) => !items.get(g)!.includes(squash(q.evidence[i]!)))]}`
-              : WORDINGS.find((w) => !q.wordings?.[w]?.trim())
-                ? `wording ${WORDINGS.find((w) => !q.wordings?.[w]?.trim())} missing`
-                : null;
+    const why = dropReason(q, split, items);
     if (why) dropped.push({ id: q.id, why });
     else kept.push(q);
   }
   return { kept, dropped };
+}
+
+/** Whether a question has gold, and exactly one unless it is a list question. */
+const goldCounted = (q: Question) =>
+  Array.isArray(q.gold) && q.gold.length !== 0 && (q.kind === "list" || q.gold.length === 1);
+
+/** Why a question is dropped, or null when it is kept; `items` holds each corpus item's squashed title and text. */
+function dropReason(q: Question, split: Split, items: Map<string, string>): string | null {
+  if (!split.kinds.includes(q.kind)) return `kind ${q.kind} not in ${split.name}`;
+  if (!goldCounted(q)) return "gold count";
+  const absent = q.gold.find((g) => !items.has(g));
+  if (absent) return `gold ${absent} not in corpus`;
+  if (!Array.isArray(q.evidence) || q.evidence.length !== q.gold.length) return "evidence count";
+  const unquoted = q.gold.findIndex((g, i) => !items.get(g)!.includes(squash(q.evidence[i]!)));
+  if (unquoted >= 0) return `evidence not verbatim in ${q.gold[unquoted]}`;
+  const unworded = WORDINGS.find((w) => !q.wordings?.[w]?.trim());
+  return unworded ? `wording ${unworded} missing` : null;
 }
 
 if (import.meta.main) {

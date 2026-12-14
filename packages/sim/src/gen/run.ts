@@ -38,7 +38,8 @@ export interface Row {
   ms: number;
 }
 
-const corpusIdOf = (spec: { origin: string; name: string }) =>
+/** A split entry's corpus id, as the loaders name it. */
+export const corpusIdOf = (spec: { origin: string; name: string }) =>
   spec.origin === "stackexchange" ? `stackexchange:${spec.name}.stackexchange.com` : `${spec.origin}:${spec.name}`;
 
 export async function runCorpus(
@@ -47,8 +48,10 @@ export async function runCorpus(
   split: string,
   options: { serve: "default" | "mcp"; fresh: boolean; config?: Record<string, unknown>; searchOnly?: boolean },
 ): Promise<{ rows: Row[]; copy: Record<string, number> }> {
-  const serveOf = (kind: string): Serve =>
-    options.serve === "mcp" ? "mcp" : kind === "mail" || kind === "calendar" ? "first-party" : "mcp";
+  const serveOf = (kind: string): Serve => {
+    if (options.serve === "mcp") return "mcp";
+    return kind === "mail" || kind === "calendar" ? "first-party" : "mcp";
+  };
   if (options.searchOnly) return searchOnly(corpus, set, split);
   const harness = await openHarness(corpus, {
     serve: (s) => serveOf(s.kind),
@@ -191,6 +194,13 @@ export function report(rows: Row[]): string {
   return out.join("\n");
 }
 
+/** A built corpus's committed questions; throws when the corpus is not built or has none. */
+function questionSetOf(id: string): QuestionSet {
+  if (!existsSync(corpusFile(id))) throw new Error(`${id}: not built (run gen:build with EDEN_GEN_RAW)`);
+  if (!existsSync(questionsFile(id))) throw new Error(`${id}: no questions at ${questionsFile(id)}`);
+  return JSON.parse(readFileSync(questionsFile(id), "utf8")) as QuestionSet;
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
@@ -210,9 +220,7 @@ if (import.meta.main) {
   for (const split of splits) {
     for (const spec of split.corpora) {
       const id = corpusIdOf(spec);
-      if (!existsSync(corpusFile(id))) throw new Error(`${id}: not built (run gen:build with EDEN_GEN_RAW)`);
-      if (!existsSync(questionsFile(id))) throw new Error(`${id}: no questions at ${questionsFile(id)}`);
-      const set = JSON.parse(readFileSync(questionsFile(id), "utf8")) as QuestionSet;
+      const set = questionSetOf(id);
       const t0 = performance.now();
       const got = await runCorpus(readCorpus(id), set, split.name, {
         searchOnly: values["search-only"]!,

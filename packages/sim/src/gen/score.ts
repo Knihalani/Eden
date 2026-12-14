@@ -36,7 +36,9 @@ const norm = (s: string) =>
     .replace(/[^\p{L}\p{N}$%.@]+/gu, " ")
     .trim();
 
-/** Resolves a citation to the corpus item it stands for: by item id, then by url (an MCP connector mints its own ids). */
+/**
+ * Resolves a citation to the corpus item it stands for: by item id, then by url (an MCP connector mints its own ids).
+ */
 export class Resolver {
   private readonly byId = new Map<string, ContextItem>();
   private readonly byUrl = new Map<string, ContextItem>();
@@ -139,7 +141,10 @@ export function namesWho(text: string, answer: string): boolean {
   return hit >= Math.ceil(words.length / 2);
 }
 
-/** One answer against one question's gold: each gold item counts once, cited by itself or by a copy holding its evidence. */
+/**
+ * One answer against one question's gold: each gold item counts once, cited by itself or by a copy holding its
+ * evidence.
+ */
 export function scoreAnswer(q: Question, res: AskResponse, resolver: Resolver): Scored {
   const cited = res.citations.map((c) => resolver.item(c)).filter((i): i is ContextItem => i !== undefined);
   const answer = norm(res.answer);
@@ -150,13 +155,18 @@ export function scoreAnswer(q: Question, res: AskResponse, resolver: Resolver): 
     if (cited.some((i) => i.id === q.gold[g] || (ev.length >= 6 && resolver.textOf(i).includes(ev)))) c++;
     if (ev.length >= 6 && answer.includes(ev)) s++;
   }
-  let answered = s / q.gold.length;
-  if (q.kind === "who" && namesWho(res.answer, q.answer)) answered = 1;
+  const answered = answeredOf(q, res.answer, s / q.gold.length);
+  return { cited: c / q.gold.length, shown: s / q.gold.length, answered, citations: res.citations.length };
+}
+
+/** Whether an answer's text answers: 1 when it names a who or when question's answer, else the share it shows. */
+function answeredOf(q: Question, answer: string, shown: number): number {
+  if (q.kind === "who" && namesWho(answer, q.answer)) return 1;
   if (q.kind === "when") {
     const day = dayOf(q.answer);
-    if (day && namesDay(res.answer, day)) answered = 1;
+    if (day && namesDay(answer, day)) return 1;
   }
-  return { cited: c / q.gold.length, shown: s / q.gold.length, answered, citations: res.citations.length };
+  return shown;
 }
 
 /** A mean with a 95% percentile-bootstrap interval over questions (seeded, so a rerun reports the same interval). */

@@ -18,7 +18,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AskResponse, ContextItem, Scope } from "@eden/protocol";
 import { McpSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
-import type { Corpus, CorpusSource } from "./corpus";
+import type { Corpus, CorpusSource, SourceKind } from "./corpus";
 
 const STOP = new Set(
   "the a an and or of to in on for with at by from is are was were be been do did does i me my we our you your it its this that what when where who which how about any have has had not".split(
@@ -110,6 +110,13 @@ export function rowOf(item: ContextItem): Record<string, unknown> {
   };
 }
 
+/** What an unfamiliar MCP server calls a source kind's items in its tool names. */
+function nounOf(kind: SourceKind): string {
+  if (kind === "issues") return "issues";
+  if (kind === "chat") return "messages";
+  return "posts";
+}
+
 /**
  * An unfamiliar MCP server over a corpus source: a read-only search tool and a cursor-paged list tool returning the
  * platform's own rows, connected through `McpSource` in discovery mode — Eden is told nothing about the server.
@@ -118,7 +125,7 @@ export function mcpSource(source: CorpusSource): McpSource {
   const items = [...source.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const rows = items.map(rowOf);
   const index = new TermIndex(items.map((i) => ({ title: i.title, text: i.text, time: i.updatedAt ?? 0 })));
-  const noun = source.kind === "issues" ? "issues" : source.kind === "chat" ? "messages" : "posts";
+  const noun = nounOf(source.kind);
   const make = () => {
     const server = new McpServer({ name: `${source.kind}-server`, version: "1.0.0" });
     const ro = { annotations: { readOnlyHint: true } };
@@ -192,8 +199,8 @@ export async function openHarness(
 ): Promise<Harness> {
   const serve = options.serve ?? defaultServe;
   const sources: Source[] = corpus.sources.map((s) => (serve(s) === "mcp" ? mcpSource(s) : new FirstPartySource(s)));
-  let clock = corpus.now;
-  const now = () => clock;
+  const clock = { at: corpus.now };
+  const now = () => clock.at;
   const partner = new ContextPartner({
     sources: async () => sources,
     sourceMap: new SourceMap(":memory:"),
@@ -207,19 +214,7 @@ export async function openHarness(
   const scope: Scope = { tenantId: "gen", userId: corpus.id };
   await partner.observe({ ...scope, sessionId: "gen-start", at: now(), kind: "session_start", agent: "gen" });
   const sync = partner.sync!;
-  const size = () => sync.progress().find((p) => p.items >= 0)?.items ?? 0;
-  const max = options.ticks ?? 4000;
-  let still = 0;
-  let last = -1;
-  for (let t = 0; t < max; t++) {
-    clock += 60_000;
-    const made = await sync.tick();
-    if (options.fresh && sync.warm(scope)) break;
-    const n = size();
-    still = n === last && made === 0 ? still + 1 : 0;
-    last = n;
-    if (sync.warm(scope) && still >= 30) break;
-  }
+  await settle(sync, scope, clock, options);
   const progress = sync.progress()[0];
   const copy = Object.fromEntries(Object.entries(progress?.sources ?? {}).map(([k, v]) => [k, v.items]));
   let n = 0;
@@ -233,4 +228,29 @@ export async function openHarness(
       for (const s of sources) await s.close?.();
     },
   };
+}
+
+/**
+ * Ticks the sync a simulated minute at a time (`ticks` at most) until the copy is warm and has not grown for 30 ticks
+ * running, or, `fresh`, until it is first warm.
+ */
+async function settle(
+  sync: NonNullable<ContextPartner["sync"]>,
+  scope: Scope,
+  clock: { at: number },
+  options: { ticks?: number; fresh?: boolean },
+): Promise<void> {
+  const size = () => sync.progress().find((p) => p.items >= 0)?.items ?? 0;
+  const max = options.ticks ?? 4000;
+  let still = 0;
+  let last = -1;
+  for (let t = 0; t < max; t++) {
+    clock.at += 60_000;
+    const made = await sync.tick();
+    if (options.fresh && sync.warm(scope)) break;
+    const n = size();
+    still = n === last && made === 0 ? still + 1 : 0;
+    last = n;
+    if (sync.warm(scope) && still >= 30) break;
+  }
 }

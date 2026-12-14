@@ -44,7 +44,9 @@ export function parseMessage(raw: string): Parsed {
   return { headers, body };
 }
 
-/** "Kaminski, Vince J </O=ENRON/OU=NA/CN=RECIPIENTS/CN=VKAMINS>" → "Vince J Kaminski"; quotes and LDAP tails dropped. */
+/**
+ * "Kaminski, Vince J </O=ENRON/OU=NA/CN=RECIPIENTS/CN=VKAMINS>" → "Vince J Kaminski"; quotes and LDAP tails dropped.
+ */
 export function displayName(x: string): string {
   let s = x
     .replace(/<\/?O=[^>]*>/gi, "")
@@ -83,34 +85,56 @@ function* files(dir: string): Generator<string> {
   }
 }
 
-/** One Enron message as the gmail connector's item, or null when it has no Message-ID or date. */
-export function mailItem(raw: string): ContextItem | null {
-  const parsed = parseMessage(raw);
-  const { headers } = parsed;
+/** The body as the gmail connector hands it: quoted-printable decoded when the header or its soft breaks say so. */
+function decodedBody(parsed: Parsed): string {
   const qp =
-    /quoted-printable/i.test(headers.get("content-transfer-encoding") ?? "") || /=20\r?\n|=09/.test(parsed.body);
-  const body = qp ? decodeQuotedPrintable(parsed.body) : parsed.body;
-  const id = headers.get("message-id");
-  const date = Date.parse((headers.get("date") ?? "").replace(/\s*\([A-Z]+\)\s*$/, ""));
-  if (!id || !Number.isFinite(date)) return null;
-  const ref = refOf(id);
+    /quoted-printable/i.test(parsed.headers.get("content-transfer-encoding") ?? "") || /=20\r?\n|=09/.test(parsed.body);
+  return qp ? decodeQuotedPrintable(parsed.body) : parsed.body;
+}
+
+/** "Name <addr>" for the sender, the bare address when X-From has no name, or "" when From has no address. */
+function senderOf(headers: Map<string, string>): string {
   const fromAddr = (headers.get("from") ?? "").match(ADDRESS)?.[0]?.toLowerCase() ?? "";
+  if (!fromAddr) return "";
   const fromName = displayName(headers.get("x-from") ?? "");
-  const from = fromAddr ? (fromName ? `${fromName} <${fromAddr}>` : fromAddr) : "";
-  const to = addressed(headers.get("to") ?? "", headers.get("x-to"));
-  const cc = addressed(headers.get("cc") ?? "", headers.get("x-cc"));
-  const tail = [
+  return fromName ? `${fromName} <${fromAddr}>` : fromAddr;
+}
+
+/** The From/To/Cc/Date tail the gmail connector appends to a message's text. */
+function tailOf(from: string, to: string, cc: string, date: string): string {
+  return [
     `\nFrom: ${from.slice(0, 200)}`,
     to ? `To: ${to.slice(0, 200)}` : "",
     cc ? `Cc: ${cc.slice(0, 200)}` : "",
-    `Date: ${(headers.get("date") ?? "").slice(0, 60)}`,
+    `Date: ${date.slice(0, 60)}`,
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** The addressing in `meta`: to, cc and from, each where present. */
+function metaOf(to: string, cc: string, from: string): Record<string, string> {
   const meta: Record<string, string> = {};
   if (to) meta.to = to.slice(0, 500);
   if (cc) meta.cc = cc.slice(0, 500);
   if (from) meta.from = from.slice(0, 500);
+  return meta;
+}
+
+/** One Enron message as the gmail connector's item, or null when it has no Message-ID or date. */
+export function mailItem(raw: string): ContextItem | null {
+  const parsed = parseMessage(raw);
+  const { headers } = parsed;
+  const body = decodedBody(parsed);
+  const id = headers.get("message-id");
+  const date = Date.parse((headers.get("date") ?? "").replace(/\s*\([A-Z]+\)\s*$/, ""));
+  if (!id || !Number.isFinite(date)) return null;
+  const ref = refOf(id);
+  const from = senderOf(headers);
+  const to = addressed(headers.get("to") ?? "", headers.get("x-to"));
+  const cc = addressed(headers.get("cc") ?? "", headers.get("x-cc"));
+  const tail = tailOf(from, to, cc, headers.get("date") ?? "");
+  const meta = metaOf(to, cc, from);
   return {
     id: itemId(SOURCE, ref),
     sourceId: SOURCE,
@@ -125,18 +149,19 @@ export function mailItem(raw: string): ContextItem | null {
 /** The address a person's own sent folders send from most, and the name on it. */
 function ownerOf(items: ContextItem[], sentRefs: Set<string>): { name: string; addresses: string[] } {
   const counts = new Map<string, { n: number; name: string }>();
-  for (const it of items) {
-    if (!sentRefs.has(it.ref)) continue;
-    const from = it.meta?.from ?? "";
-    const addr = from.match(ADDRESS)?.[0];
-    if (!addr) continue;
-    const c = counts.get(addr) ?? { n: 0, name: "" };
-    c.n++;
-    c.name ||= from.replace(/<[^>]*>/, "").trim();
-    counts.set(addr, c);
-  }
+  for (const it of items) if (sentRefs.has(it.ref)) countSender(counts, it.meta?.from ?? "");
   const ranked = [...counts.entries()].sort((a, b) => b[1].n - a[1].n);
   return { name: ranked[0]?.[1].name ?? "", addresses: ranked.slice(0, 3).map(([a]) => a) };
+}
+
+/** One sent message's From counted against its address, keeping the first name seen on it. */
+function countSender(counts: Map<string, { n: number; name: string }>, from: string): void {
+  const addr = from.match(ADDRESS)?.[0];
+  if (!addr) return;
+  const c = counts.get(addr) ?? { n: 0, name: "" };
+  c.n++;
+  c.name ||= from.replace(/<[^>]*>/, "").trim();
+  counts.set(addr, c);
 }
 
 /** A person's maildir as a corpus: every folder, deduplicated by Message-ID, newest first. */

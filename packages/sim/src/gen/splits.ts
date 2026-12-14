@@ -2,7 +2,8 @@
  * The generalisation benchmark's splits (plans/generalisation.md, D2350), fixed before any question was written.
  * Enron people were drawn at random (seed 2350) among the 115 maildirs with more than 800 files; the first four of the
  * draw's shuffled order are development, the rest locked test. Issues are a source kind held out whole: no issue
- * corpus is in development. Question kinds are held out the same way: `list` appears only in test. (A "latest" kind was dropped before writing: a writer reading a sample cannot know which item is newest in the whole corpus.)
+ * corpus is in development. Question kinds are held out the same way: `list` appears only in test. (A "latest" kind
+ * was dropped before writing: a writer reading a sample cannot know which item is newest in the whole corpus.)
  */
 export type QuestionKind = "lookup" | "who" | "when" | "list";
 
