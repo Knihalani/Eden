@@ -150,3 +150,22 @@ absolute forum numbers were too low. Re-read on the D2353 tree:
 | test mail   | 55.2         | 55.0        | 53.2           |
 
 Totals: dev cited 58.3, answered 51.7; test cited 52.9, answered 50.1. Future comparisons are against `clock-all`.
+
+## Lane ablation (D2355)
+
+Nine lanes found on one mailbox now have a switch each. Each turned off, paired against `clock-all` on dev:
+
+| Lane off           | dev cited         | note                                              |
+| ------------------ | ----------------- | ------------------------------------------------- |
+| `spendWindow`      | 0.0               | no question takes its shape                       |
+| `windowCount`      | 0.0               |                                                   |
+| `frameCarry`       | 0.0               |                                                   |
+| `enumerationUncut` | 0.0               |                                                   |
+| `timedFirst`       | 0.0               |                                                   |
+| `monthWindows`     | −0.3              |                                                   |
+| `paymentOrder`     | +0.8              |                                                   |
+| `entityRoundRobin` | −0.3              |                                                   |
+| `entityTypos`      | +3.8 [+1.3, +6.3] | test +2.6 [+0.7, +4.4]; the lowercase-person half |
+
+With `timedSynthesis` and `contactLane` (D2351), that is ten lanes inert on blind questions and one that costs. The
+costly one stays on because the eval's synthetic `people-and-days` turn needs it; see D2355 for the fixes tried.
