@@ -27,7 +27,7 @@ and the planted fact's rank among all ~1,500 items of its world.
 Usage: python spec_link.py TRAIN_DUMP.jsonl TEST_DUMP.jsonl OUT.json
 Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|cuda), RANKALL (1), LR (5e-4),
      LISTWISE (1.0: weight of the loss that makes each positive outscore its own negatives), GEN (spec_gen.py
-     outputs, comma-separated, added to the training groups)
+     outputs, comma-separated, added to the training groups), INIT (a spec_pretrain.py checkpoint to start from)
 """
 
 import json
@@ -274,6 +274,10 @@ def main():
     print(f"encoded in {time.time() - t0:.0f}s", flush=True)
 
     model = Linker().to(DEVICE)
+    if os.environ.get("INIT"):
+        # A spec_pretrain.py checkpoint: every weight but the decision head.
+        state = {k: v for k, v in torch.load(os.environ["INIT"], map_location=DEVICE).items() if not k.startswith("head")}
+        print("init from", os.environ["INIT"], model.load_state_dict(state, strict=False), flush=True)
     nparam = sum(p.numel() for p in model.parameters())
     print(f"params {nparam / 1e6:.1f}M ({BUCKETS * DIM / 1e6:.1f}M of them the hash table)", flush=True)
     LR = float(os.environ.get("LR", "5e-4"))
