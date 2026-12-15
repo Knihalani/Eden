@@ -183,3 +183,51 @@ describe("the encoder-read ask seats every member of a thread (D2369)", () => {
     expect((await ask()).citations.map((c) => c.itemId)).not.toContain("mail:reply");
   });
 });
+
+describe("askUnsureItems (D2370)", () => {
+  const topics = [
+    "Rotterdam freight insurance renewal",
+    "Houston compressor maintenance schedule",
+    "Calgary storage capacity auction",
+    "Denver metering audit findings",
+    "Tulsa invoice dispute settlement",
+    "Omaha right-of-way easement survey",
+    "Boston legal review of indemnity",
+    "Austin credit limit increase",
+    "Seattle tariff filing deadline",
+    "Miami hurricane force majeure notice",
+  ];
+  const many = topics.map((t, i) =>
+    mk(`m${i}`, `Pipeline contract: ${t}`, `Transport pipeline contract terms on ${t}.`),
+  );
+  const ask = (best: number, maxItems?: number) => {
+    const cache = new ItemCache();
+    cache.put(scope, many, Date.now());
+    const crossEncoder: CrossEncoder = {
+      id: "fake-ce",
+      score: async (_q, passages) => passages.map((_, i) => (i === 0 ? best : best - 1)),
+    };
+    return corePartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      cache,
+      crossEncoder,
+      config: { askRerank: 20 },
+    }).ask({
+      ...scope,
+      question: "What are the transport pipeline contract terms?",
+      ...(maxItems ? { maxItems } : {}),
+    });
+  };
+
+  test("an encoder that reads its best as relevant keeps five items", async () => {
+    expect((await ask(6)).citations).toHaveLength(5);
+  });
+
+  test("an encoder that doubts its best widens the answer to askUnsureItems", async () => {
+    expect((await ask(-3)).citations).toHaveLength(8);
+  });
+
+  test("a request's own maxItems is never widened", async () => {
+    expect((await ask(-3, 3)).citations).toHaveLength(3);
+  });
+});

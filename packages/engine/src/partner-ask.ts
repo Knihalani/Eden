@@ -528,7 +528,11 @@ export abstract class PartnerAsk extends PartnerVerdict {
     }
     if (this.config.askRerank > 0 && this.deps.crossEncoder && internal.push !== true && order.length > 1)
       order = await this.reranked(s, cue, order, stale);
-    let chosen = order.slice(0, limit);
+    // `askUnsureItems` (D2370): the encoder doubting its best, the answer shows more of the pool.
+    const top = this.encoderTop.get(cue);
+    const unsure = top !== undefined && top < this.config.askUnsureScore && request.maxItems === undefined;
+    const wide = unsure ? Math.max(limit, this.config.askUnsureItems) : limit;
+    let chosen = order.slice(0, wide);
     // `askReader` (D95): one budgeted model call reads the widened pool; the items it says bind lead, with its bearing.
     // An explicit ask waits `askReaderWaitMs` for it; the push waits for the reading itself (the observe that started
     // it stops waiting at `readerPushWaitMs`), bounded by the reader's call and the session's close.
@@ -1143,6 +1147,9 @@ ${told}`
    * pair decides which candidate answers. Fail open: no scores within `semanticTimeoutMs`, or an error, and the order
    * stands.
    */
+  /** `askUnsureItems` (D2370): each encoder-read cue's best cross-encoder score. */
+  private readonly encoderTop = new WeakMap<Cue, number>();
+
   private async reranked(s: Session, cue: Cue, order: Scored[], stale: (x: Scored) => boolean): Promise<Scored[]> {
     const head = order.slice(0, this.config.askRerank);
     const passages = head.map((x) => `${x.item.title ?? ""}\n${x.item.text ?? ""}`.slice(0, 2_000));
@@ -1153,6 +1160,7 @@ ${told}`
       this.config.semanticTimeoutMs,
     );
     if (!scores || scores.length !== head.length) return order;
+    this.encoderTop.set(cue, Math.max(...scores));
     const at = new Map(head.map((x, i) => [x, scores[i]!] as const));
     head.sort((a, b) => Number(stale(a)) - Number(stale(b)) || at.get(b)! - at.get(a)!);
     return [...head, ...order.slice(head.length)];

@@ -147,6 +147,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2367 | 2026-12-15 | Adopted: an ask whose pool the cross-encoder reads keeps a title that names a request's first word with another second word… | adopted |
 | D2368 | 2026-12-15 | Adopted: the dense query and the cross-encoder read the question with `askSpell`'s corrections in place (`askSpellModels`). | adopted |
 | D2369 | 2026-12-15 | Adopted: an ask the cross-encoder reads seats every member of a thread. | adopted |
+| D2370 | 2026-12-15 | Adopted: an ask whose reranker doubts its best answers with eight items, not five (`askUnsureItems` 8, `askUnsureScore` 0). | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |

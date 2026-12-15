@@ -898,6 +898,14 @@ export interface EngineConfig {
    */
   askSpellModels: boolean;
   /**
+   * An explicit ask whose reranker found no item it reads as relevant — its best score under `askUnsureScore` (the
+   * encoder's logit) — answers with `askUnsureItems` items when the request names no `maxItems` (D2370): unsure, the
+   * answer shows more of the pool, in the same 4 KB, rather than five items its encoder doubts. 0: always five.
+   */
+  askUnsureItems: number;
+  /** With `askUnsureItems`: the reranker's best score under which the ask is unsure. */
+  askUnsureScore: number;
+  /**
    * The ask's entity discipline (D2216): where no model judgment reads the pool, the candidates holding the
    * request's entity lead it in their order, ahead of every other candidate. Off in the default since D2360: on
    * blind questions a capitalised place or common word ("Texas", "Lisa") is the entity, and its class led
@@ -1440,6 +1448,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   askRerank: 40,
   askRerankDense: 24,
   askSpellModels: true,
+  askUnsureItems: 8,
+  askUnsureScore: 0,
   entityLead: false,
   staleSibling: false,
   groundedLead: false,
