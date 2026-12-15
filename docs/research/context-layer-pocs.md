@@ -697,6 +697,21 @@ capacity-limited: the network memorises Eden's ~900 templates. More seeds of the
 CPU). Small stays right for the device, and the gains have to come from more varied data (teacher-written pairs)
 and from learning to read first (pretraining): the next two GPU jobs.
 
+**The ceiling to distil toward.** Open-weights instruct models as judges on the same pairs (`spec_gen.py --judge`,
+vLLM on the T4, AWQ 4-bit):
+
+| Judge | AUROC vs look-alike | vs random |
+|---|---|---|
+| Qwen2.5 3B (PoC Q, CPU) | 0.67 | 0.95 |
+| Qwen2.5 7B | 0.77 | 0.98 |
+| Qwen2.5 14B | **0.84** | 0.98 |
+| from-scratch linker, run A | 0.66 | 0.96 |
+
+Reading the look-alike improves steadily with model size, and 14B is the first model that mostly gets it. That gives
+the distillation target: a 14M linker that reaches the 14B's 0.84 would be a ~1,000× smaller judge. On the T4 the
+14B writes ~0.4 training examples per second and the 7B ~0.9, so the first generated set comes from the 7B (~8k
+examples in 2.5 hours).
+
 **R2, the recall encoder** (`spec_recall.py`). A dual encoder, so items are encoded once at ingest and a request
 scores every item with a lookup. Two specialised pieces:
 - **Identity tokens.** A name, an email's name and organisation parts, and a resolved calendar day each get a fixed
