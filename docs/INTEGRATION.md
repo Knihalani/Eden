@@ -1038,7 +1038,10 @@ the poll, the slow-path queue, vocabulary release). Run it as shipped:
   reranker's ONNX export and its `tokenizer.json` (ms-marco-MiniLM-L-6-v2 is what D2366 measured), run in process by
   the same `onnxruntime-node` install. It reads the question and each of the pool's leading candidates together and
   puts the ones that answer first; with no reranker configured, or one that fails or is slow, the order stands.
-  Independent of the model roles and of the encoder: no key, no endpoint.
+  Independent of the model roles and of the encoder: no key, no endpoint. When the reranker reads none of the
+  candidates as relevant, an ask that names no `maxItems` cites up to eight items instead of five, in the same answer
+  size (D2370); with the encoder too, the question's misspelt words reach both models in the copy's own spelling
+  (D2368).
 - **Without a key**, the same default runs its no-model path: nothing to change. The push's candidates make no model
   call and run there too (D276): a request that acts or opens like an instruction gets up to five items to check, at $0.
 - Pass the client's default wait (3,000 ms on a sent user message, `DEFAULT_WAIT_MS`); see the waitMs section above.
