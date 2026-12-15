@@ -27,7 +27,8 @@ and the planted fact's rank among all ~1,500 items of its world.
 Usage: python spec_link.py TRAIN_DUMP.jsonl TEST_DUMP.jsonl OUT.json
 Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|cuda), RANKALL (1), LR (5e-4),
      LISTWISE (1.0: weight of the loss that makes each positive outscore its own negatives), GEN (spec_gen.py
-     outputs, comma-separated, added to the training groups), INIT (a spec_pretrain.py checkpoint to start from)
+     outputs, comma-separated, added to the training groups), INIT (a spec_pretrain.py checkpoint to start from),
+     DIR (1: the ingest-time person -> organisation directory marks a named person's organisation in items)
 """
 
 import json
@@ -126,14 +127,71 @@ def canon(text, shared, now_ord, year, now_wd):
     return NAME_RE.sub(nm, text)
 
 
-def pair_tokens(request, item, now_ms):
+PUBLIC_MAIL = {"gmail", "googlemail", "outlook", "hotmail", "yahoo", "icloud", "live", "me", "proton", "aol"}
+USE_DIR = os.environ.get("DIR", "1") == "1"
+
+
+def orgkey(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower().replace("'s", ""))
+
+
+def directory(items):
+    """Who belongs to which organisation, read at ingest from every item of the world: mail headers (the domain),
+    signatures ("Name -- Title | Org"), titles ("Name — Org"), "Name (Org)", and CRM records (Deal / Champion).
+    name part (lower) -> {organisation key}."""
+    d = {}
+
+    def add(name, org):
+        k = orgkey(org)
+        if len(k) < 3 or k in PUBLIC_MAIL:
+            return
+        for part in name.split():
+            p = part.lower().strip(",.'\"")
+            if len(p) > 2 and part not in STOP_CAPS:
+                d.setdefault(p, set()).add(k)
+    for it in items:
+        text = it["title"] + "\n" + it["text"]
+        for m in re.finditer(r"(?:From|To|Cc):\s*([^<\n,]+?)\s*<[^@>\s]+@([^>\s.]+)\.[^>\s]+>", text):
+            add(m.group(1), m.group(2))
+        for m in re.finditer(r"--\s*([A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)+)\s+[^|\n]{0,60}?\|\s*([A-Z][\w&'’ .-]{1,40}?)(?=\s+M:|\n|$)", text):
+            add(m.group(1), m.group(2))
+        m = re.match(r"^([A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)+)\s+[—–]\s+([A-Z][\w&'’ .-]{1,40})$", it["title"].strip())
+        if m:
+            add(m.group(1), m.group(2))
+        for m in re.finditer(r"\b([A-Z][a-z]+ [A-Z][a-z]+) \(([A-Z][\w&'’ ]{1,30})\)", text):
+            add(m.group(1), m.group(2))
+        deal = re.search(r"Deal:\s*([^—\n]+?)\s+—", text)
+        if deal:
+            for m in re.finditer(r"(?:Champion|Contact|Decision maker):\s*([A-Z][\w'’-]+ [A-Z][\w'’-]+)", text):
+                add(m.group(1), deal.group(1))
+    return d
+
+
+def pair_tokens(request, item, now_ms, dirx=None):
     import datetime as dt
     now = dt.datetime.fromtimestamp(now_ms / 1000, dt.timezone.utc).date()
     req_names = names(request)
     body = (item["title"] + "\n" + item["text"])[:900]
     shared = {}
     for n in sorted(req_names & (names(body) | set(re.findall(r"[a-z]+", body.lower())))):
-        shared[n] = len(shared) + 1
+        shared[n] = str(len(shared) + 1)
+    if dirx and USE_DIR:
+        # Two hops at ingest's expense: the organisation of a person the request names, wherever the item mentions it.
+        orgs = {}
+        for n in sorted(req_names):
+            for k in sorted(dirx.get(n, ())):
+                orgs.setdefault(k, f"o{len(orgs) + 1}")
+        if orgs:
+            for m in NAME_RE.finditer(body):
+                k = orgkey(m.group(0))
+                hit = next((v for o, v in orgs.items() if o and (o == k or (len(o) > 4 and o in k))), None)
+                if hit:
+                    for part in m.group(0).split():
+                        if part.lower() not in shared and len(part) > 2:
+                            shared[part.lower()] = hit
+            for o, v in orgs.items():
+                if o in body.lower().replace(" ", "") and o not in shared:
+                    shared[o] = v
     r = canon(request, shared, now.toordinal(), now.year, now.weekday())
     b = canon(body, shared, now.toordinal(), now.year, now.weekday())
     return toks(r), toks(b)
@@ -156,8 +214,8 @@ def ids(tok):
     return [h("W" + tok)] + [h("G" + g) for g in grams]
 
 
-def encode(request, item, now_ms):
-    r, b = pair_tokens(request, item, now_ms)
+def encode(request, item, now_ms, dirx=None):
+    r, b = pair_tokens(request, item, now_ms, dirx)
     seq = [("[cls]", 0)] + [(t, 0) for t in r[:48]] + [("[sep]", 0)] + [(t, 1) for t in b]
     seq = seq[:MAXLEN]
     return [ids(t) if not t.startswith("[") else [h(t)] for t, _ in seq], [s for _, s in seq]
@@ -217,20 +275,22 @@ def examples(worlds, n_random=3):
         c_by = {it["id"]: it for it in c["items"]} if c else {}
         planted = {t["planted"] for t in w["tasks"]}
         pool = [it for it in w["items"] if it["id"] not in planted]
+        dirx = directory(w["items"])
+        cdir = directory(c["items"]) if c else None
         for t in w["tasks"]:
             if t["planted"] not in by_id:
                 continue
             base = (t["request"], w["now"], t["template"], w["suite"])
-            out.append((*base, by_id[t["planted"]], 1, "planted"))
+            out.append((*base, by_id[t["planted"]], 1, "planted", dirx))
             if c:
                 ct = next((x for x in c["tasks"] if x["template"] == t["template"]), None)
                 if ct and ct["planted"] in c_by:
-                    out.append((*base, c_by[ct["planted"]], 0, "decoy"))
+                    out.append((*base, c_by[ct["planted"]], 0, "decoy", cdir))
             for o in random.sample([x for x in w["tasks"] if x["planted"] != t["planted"] and x["planted"] in by_id],
                                    min(2, len(w["tasks"]) - 1)):
-                out.append((*base, by_id[o["planted"]], 0, "cross"))
+                out.append((*base, by_id[o["planted"]], 0, "cross", dirx))
             for it in random.sample(pool, n_random):
-                out.append((*base, it, 0, "random"))
+                out.append((*base, it, 0, "random", dirx))
     return out
 
 
@@ -253,7 +313,8 @@ def main():
     groups = {}
     for e in tr:
         g = groups.setdefault((e[0], e[3], e[1]), {"req": e[0], "now": e[1], "pos": [], "neg": []})
-        (g["pos"] if e[5] else g["neg"]).append((e[4], e[6]))
+        g["dir"] = e[7] if e[5] else g.get("dir")
+        (g["pos"] if e[5] else g["neg"]).append((e[4], e[6], e[7]))
     groups = [g for g in groups.values() if g["pos"]]
     pool = [e[4] for e in tr if e[6] == "random"]
     n_eden = len(groups)
@@ -261,16 +322,16 @@ def main():
         for line in open(path):
             d = json.loads(line)
             item = lambda x: {"title": str(x.get("title", "")), "text": str(x.get("text", ""))}
-            negs = [(item(d["lookalike"]), "decoy"), (item(d["related"]), "cross")]
-            negs += [(it, "random") for it in random.sample(pool, 4)]
-            groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000), "pos": [(item(d["fact"]), "planted")],
+            negs = [(item(d["lookalike"]), "decoy", None), (item(d["related"]), "cross", None)]
+            negs += [(it, "random", None) for it in random.sample(pool, 4)]
+            groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000), "pos": [(item(d["fact"]), "planted", None)],
                            "neg": negs})
     print(f"train {len(groups)} groups ({n_eden} from Eden worlds, {len(groups) - n_eden} generated), "
           f"{len({e[2] for e in tr})} Eden templates; test {len(te)} pairs", flush=True)
     t0 = time.time()
     for g in groups:
-        g["pos"] = [encode(g["req"], it, g["now"]) for it, _ in g["pos"]]
-        g["neg"] = [(encode(g["req"], it, g["now"]), k) for it, k in g["neg"]]
+        g["pos"] = [encode(g["req"], it, g["now"], dx) for it, _, dx in g["pos"]]
+        g["neg"] = [(encode(g["req"], it, g["now"], dx), k) for it, k, dx in g["neg"]]
     print(f"encoded in {time.time() - t0:.0f}s", flush=True)
 
     model = Linker().to(DEVICE)
@@ -328,7 +389,7 @@ def main():
         return out
 
     t0 = time.time()
-    s = score([encode(e[0], e[4], e[1]) for e in te])
+    s = score([encode(e[0], e[4], e[1], e[7]) for e in te])
     per = (time.time() - t0) / len(te)
     by = lambda k: [x for x, e in zip(s, te) if e[6] == k]
     P, D, C, R = by("planted"), by("decoy"), by("cross"), by("random")
@@ -350,10 +411,11 @@ def main():
             if w["variant"] != "hidden":
                 continue
             by_id = {it["id"]: it for it in w["items"]}
+            dirx = directory(w["items"])
             for t in w["tasks"]:
                 if t["planted"] not in by_id:
                     continue
-                sc = score([encode(t["request"], it, w["now"]) for it in w["items"]])
+                sc = score([encode(t["request"], it, w["now"], dirx) for it in w["items"]])
                 order = np.argsort(-np.array(sc))
                 pos_i = [i for i, it in enumerate(w["items"]) if it["id"] == t["planted"]][0]
                 ranks.append({"suite": w["suite"], "template": t["template"],
