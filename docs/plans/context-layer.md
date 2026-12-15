@@ -255,6 +255,20 @@ about 1.6 s on a laptop CPU, far less on a GPU).
 The wait is bounded and fails open: if nothing passes the gate within the agent's wait budget, the request goes
 upstream untouched and a late result is queued for the next call (today's `pending`).
 
+The same walkthrough on a host-hook agent (Hermes, Claude Code), which is where most users will meet Eden:
+
+- **t = 0.** The user's message arrives through `pre_llm_call` (Hermes) or UserPromptSubmit (Claude Code) instead of
+  the model call. Eden has the same budget, at most 3 s.
+- **Delivery.** The packet comes back as the hook's context, so the host sends it as part of the turn.
+- **Permanence.** The host keeps the packet in history: it is permanent, never transient. That is why the gate and
+  the token budget matter more here.
+- **Acting tools.** If the agent goes straight to `calendar_move`, `pre_tool_call` / PreToolUse blocks it with the
+  finding as the tool's result; the agent's next call proceeds.
+- **Late results.** A result that misses the 3 s wait rides on the next tool result (`transform_tool_result`,
+  PostToolUse).
+
+There is no stop-and-resume here: the agent's model is an API model.
+
 ## What each integration actually gives Eden
 
 The pipeline above is the full design. Eden runs on surfaces with different powers (INTEGRATION.md), and every
@@ -279,7 +293,9 @@ Three consequences shape the build order:
 1. **The hook pair is the product for most users.** `pre_llm_call` + `pre_tool_call` with a queue drained through
    tool results covers every host. PoC M replays the hidden-context suites through exactly that contract.
 2. **Hooks cannot rewrite history**, so on hosts the efficiency comes from admission control at the tool-result
-   hook and from small, once-only packets; full window management (masking, epochs, transient injection) is the
+   hook and from small, once-only packets. That is enough: replayed through a tool-result hook, with every page
+   fault charged as a wasted agent step, admission still made sessions 7.7× cheaper than resending (proxy: 7.8×;
+   caching alone: 6.2×; PoC C); full window management (masking, epochs, transient injection) is the
    proxy and framework path. Both share one compiler; the surface decides which operations are legal.
 3. **Uncertainty and KV mechanisms are local-mode only.** They are not on the critical path for API agents and
    ship last (phase 5).

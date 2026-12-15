@@ -9,12 +9,12 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 
 | # | Question | Answer |
 |---|---|---|
-| C | Does owning the window pay, given prompt caching? | Yes, if edits respect the cache. Naive pruning made sessions *dearer* than caching alone (3.3× vs 6.2× cheaper than resending); admission control at entry made them 7.8× cheaper (21% below caching alone), 8.9× on long sessions |
+| C | Does owning the window pay, given prompt caching? | Yes, if edits respect the cache. Naive pruning made sessions *dearer* than caching alone (3.3× vs 6.2× cheaper than resending). Admission control at entry made them 7.8× cheaper (21% below caching alone), 8.9× on long sessions. Through a host's tool-result hook, with every page fault charged as a wasted step, it is still 7.7× |
 | F | How much agent work is fetching context, and is the need visible beforehand? | 45% of 53,440 agent steps are pure reads; 97% of opened files and 94% of search terms were already named in the window before the fetch |
 | D | What does injection cost on a local model? | With the session's KV reused: 1.4 s to inject 158 tokens vs 14.6 s to rebuild a 2k-token session on CPU; stop–inject–resume mid-answer 1.6 s; restoring a saved session 0.4 s |
 | H | Can a context layer resolve conflicts between suppliers without a model? | On FactConsolidation, "the later of two near-identical facts wins" lifted the right top-1 fact from 53→78% (6k) and 58→89% (32k) |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
-| A | How much of a long history's evidence fits a small compiled window? | see below |
+| A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
 | A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | see below |
 | G | Does the agent's planned action name the hidden fact better than the request? | see below |
 
@@ -50,6 +50,27 @@ admission: decide a tool output's form when it enters, because it is then writte
 head-and-tail cap pays for its saving with page faults; choosing the lines by word overlap with what the agent said it was
 doing did **not** lower them (cap 400 by intent: 7.6×, faults 3.5%; cap 250 by intent: 8.1×, 5.1%), so admission
 needs a learned line selector (Eden's `toolfilter`, or a SWE-Pruner-style skimmer), not keyword matching.
+
+**Through host hooks (`HOOKS=1`).** Most agents give Eden hooks, not the request, and a hook cannot rewrite
+history. Admission needs no rewrite: it changes a tool's output before the host stores it (`transform_tool_result`
+on Hermes, `updatedToolOutput` on Claude Code). The difference is the page fault. Eden cannot restore an
+observation in place, so it appends the held text to the faulting step's tool result: append-only, so no cache
+break, but the text then sits in the window twice. The pessimistic variant also charges every faulting step as one
+wasted agent call.
+
+| Admission cap | Fault served by | Cost vs resending | Tokens per call |
+|---|---|---|---|
+| 400 | proxy: restore in place | 7.8× | 9,337 |
+| 400 | hook: append to the next tool result | 7.8× | 9,555 |
+| 400 | hook, and each fault wastes an agent call | **7.7×** | 9,555 |
+| 800 | hook, and each fault wastes an agent call | 7.0× | 10,393 |
+
+By session length, the hook cap 400 with wasted calls gives 5.2× / 7.3× / 8.8×, against 3.9× / 5.5× / 7.6× for
+caching alone.
+
+So the main efficiency lever does not need the proxy. On Hermes, Claude Code and the other hook hosts it is worth
+the same as on the proxy (24% below caching alone). Full window management adds only the remaining policies
+(batched masking, transient packets).
 
 **Limits.** No agent was run: the replay holds the agent's actions fixed, so it cannot show an agent behaving
 differently with a smaller window (the literature can: observation masking matched or beat full context at half the
@@ -155,7 +176,51 @@ judge for close calls.
 
 ## A. The window compiler on LongMemEval
 
-(pending)
+**Data.** LongMemEval-S (cleaned, MIT): 60 questions, 10 per type, sampled with a fixed seed, abstention questions
+excluded. Each comes with a mean of 104,160 tokens of chat history. The turns holding the answer's evidence are
+labelled.
+
+**Method.** Compile the history into a budget of B tokens. Every turn enters truncated to 256 tokens, dated, in
+chronological order. The compilers differ only in what they select:
+
+- **recent:** the latest turns that fit (an agent's sliding window).
+- **bm25:** lexical top turns for the question.
+- **dense:** bge-small top turns.
+- **eden:** both fused by rank, top 50 re-scored by a cross-encoder (the ask pipeline of D2364–D2370).
+
+Measured without an LLM: the share of evidence turns inside the window, and the share of questions whose
+evidence is *all* inside (`lme_window.py`).
+
+| Budget (× smaller than the history) | recent | bm25 | dense | eden |
+|---|---|---|---|---|
+| 512 (203×) | 0.0% / 0.0% | 63.1% / 53.3% | 73.4% / 65.0% | **74.5% / 63.3%** |
+| 1,024 (102×) | 1.7% / 1.7% | 68.9% / 58.3% | 84.8% / 80.0% | **86.2% / 76.7%** |
+| 2,048 (51×) | 3.3% / 3.3% | 77.5% / 71.7% | 90.9% / 85.0% | **94.1% / 88.3%** |
+| 4,096 (25×) | 5.3% / 3.3% | 80.8% / 76.7% | **95.0% / 91.7%** | 94.7% / 90.0% |
+
+Each cell is evidence turns kept / questions with all evidence kept.
+
+At 2,048 tokens, eden keeps this share of evidence turns, by question type:
+
+| Type | eden |
+|---|---|
+| knowledge update | 100% |
+| multi-session | 94.7% |
+| single-session (assistant) | 100% |
+| single-session (preference) | 93.3% |
+| single-session (user) | 100% |
+| temporal reasoning | 76.7% |
+
+The sliding window keeps 0–10% of each.
+
+**Reading.**
+- A 2k-token window chosen for the need holds 94% of the evidence spread across 104k tokens. The window an agent
+  would keep by recency holds 3%.
+- "Managed context" is therefore not a compromise between cost and recall: at 51× fewer tokens, the compiled
+  window has 28× more of what matters.
+- Most of the lift comes from dense retrieval. Fusion and re-scoring add 1–3 points up to 2k and nothing at 4k.
+- Temporal questions are the weak type: their evidence is "when", which the question words do not name. That is
+  the case for a time-aware need (§4: needs carry times).
 
 ## A2/B. Answering from compiled windows; confidence as a trigger
 

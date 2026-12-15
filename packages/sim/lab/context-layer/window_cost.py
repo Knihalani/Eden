@@ -99,8 +99,12 @@ def capped_q(text, cap, intent):
     return "\n".join(out)
 
 
-def simulate(traj, policy, keep=5, batch=10, smart=False, cap=0, qcap=False):
-    """Returns (cost, tokens_sent, calls, faults, pagebacks_tokens)."""
+def simulate(traj, policy, keep=5, batch=10, smart=False, cap=0, qcap=False, hook=False, wasted=False):
+    """Returns (cost, tokens_sent, calls, faults, pagebacks_tokens).
+
+    hook: the layer sits behind host hooks, so it cannot rewrite history. A fault is served by appending the held
+    observation to the faulting step's tool result (transform_tool_result / updatedToolOutput): append-only, no cache
+    break, but the text now sits in the window twice. wasted: also charge the faulting step as one wasted call."""
     msgs = [(m["role"], m["text"] or m["system_prompt"] or "") for m in traj]
     sys_and_issue = msgs[:2]
     steps = []  # (ai_text, observation_text)
@@ -113,6 +117,7 @@ def simulate(traj, policy, keep=5, batch=10, smart=False, cap=0, qcap=False):
     calls = 0
     masked_upto = 0  # observations [0, masked_upto) are stubs
     restored = set()
+    attached = {}  # hook mode: step -> observations appended to its tool result
     for k in range(len(steps) + 1):
         # the window before the agent's (k)th action: system, issue, steps[0:k]
         if policy in ("mask", "mask_batched"):
@@ -131,6 +136,8 @@ def simulate(traj, policy, keep=5, batch=10, smart=False, cap=0, qcap=False):
                 window.append(("user", capped_q(obs, cap, ai) if qcap else capped(obs, cap)))
             else:
                 window.append(("user", obs))
+            for h in attached.get(j, []):
+                window.append(("user", steps[h][1]))
         if k < len(steps) and (policy not in ("full", "full_nocache") or cap):
             # page fault: the next action names something only a stubbed observation held
             visible = set()
@@ -138,7 +145,15 @@ def simulate(traj, policy, keep=5, batch=10, smart=False, cap=0, qcap=False):
                 visible |= salient(txt)
             need = salient(steps[k][0]) - visible
             lim = k if cap else min(masked_upto, k)
-            hit = [j for j in range(lim) if j not in restored and need & salient(steps[j][1])]
+            held = {h for hs in attached.values() for h in hs}
+            hit = [j for j in range(lim) if j not in restored and j not in held and need & salient(steps[j][1])]
+            if hit and hook:
+                faults += 1
+                attached[k] = hit
+                pageback += sum(ntok(steps[j][1]) for j in hit)
+                if wasted:
+                    cost += sum(ntok(r + ":" + x) for r, x in window) * READ
+                hit = []
             if hit:
                 faults += 1
                 for j in hit:  # page back: the layer restores the observation for this and later calls
@@ -189,6 +204,9 @@ POLICIES_ALL = [
 ]
 POLICIES = [("full_nocache", {}), ("full", {}), ("cap", {"cap": 400}), ("cap", {"cap": 400, "qcap": True}),
             ("cap", {"cap": 250, "qcap": True}), ("mask_batched", {"keep": 5, "batch": 10, "smart": True, "cap": 400, "qcap": True})]
+if os.environ.get("HOOKS") == "1":  # admission control through a host's tool-result hook
+    POLICIES = [("full_nocache", {}), ("full", {}), ("cap", {"cap": 400}), ("cap", {"cap": 400, "hook": True}),
+                ("cap", {"cap": 400, "hook": True, "wasted": True}), ("cap", {"cap": 800, "hook": True, "wasted": True})]
 agg = {}
 bucket = {}
 for r in rows:
