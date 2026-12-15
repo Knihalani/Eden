@@ -13,6 +13,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | F | How much agent work is fetching context, and is the need visible beforehand? | 45% of 53,440 agent steps are pure reads; 97% of opened files and 94% of search terms were already named in the window before the fetch |
 | D | What does injection cost on a local model? | With the session's KV reused: 1.4 s to inject 158 tokens vs 14.6 s to rebuild a 2k-token session on CPU; stop–inject–resume mid-answer 1.6 s; restoring a saved session 0.4 s |
 | H | Can a context layer resolve conflicts between suppliers without a model? | On FactConsolidation, "the later of two near-identical facts wins" lifted the right top-1 fact from 53→78% (6k) and 58→89% (32k) |
+| L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | see below |
 | A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | see below |
 | G | Does the agent's planned action name the hidden fact better than the request? | see below |
@@ -71,6 +72,49 @@ needs that leave no name in the next action.
 fetched is almost always named before it is fetched. A crude heuristic predicts the next file a quarter of the time;
 published learned predictors reach 61% next-call hit@1 at 4B (2607.25816). Prefetching the predicted context (and
 injecting it only when the prediction holds) can remove model round trips, each of which re-reads the whole window.
+
+## L. Is prefetching into the window worth it? Priced per surface
+
+**Question.** PoC F says the next file is usually already named. If Eden appends its prediction to the current tool
+result, the agent skips a step. Does that pay?
+
+**Method.** Same 2,000 trajectories (`prefetch_value.py`). After every observation, Eden predicts the next open with
+F's heuristic and would append that file, capped at 400 tokens. A hit skips one model call: its cached prefix read
+(0.1×) and its output (priced 5× input). The file's text arrives either way. A miss adds 400 tokens, and what that
+costs depends on the surface:
+
+- **Host hooks** (`transform_tool_result`, PostToolUse): the host keeps the text, so it is written once (1.25×) and
+  re-read on every later call.
+- **Proxy / framework hook:** Eden puts the text in the volatile tail and drops it on the next call, so it is paid
+  once (1×).
+
+Predictions are binned by a confidence cue.
+
+| Cue in the observation | Events | Next step opens the top-1 file | Net per event, hooks | Net per event, proxy |
+|---|---|---|---|---|
+| `find_file` returned exactly one file | 892 | 53.9% | −551 | **+195** |
+| 2–3 paths | 2,046 | 4.4% | −1,510 | −312 |
+| 4+ paths | 2,614 | 4.0% | −1,861 | −340 |
+| one path (other commands) | 10,736 | 2.3% | −1,833 | −365 |
+| traceback, deepest frame | 2,428 | 0.3% | −1,686 | −393 |
+
+Net values are in input-token equivalents.
+
+**Totals across the runs:**
+
+| Policy | Host hooks | Proxy |
+|---|---|---|
+| Prefetch on every cue | **−27.0%** | −5.2% |
+| Prefetch only on the cue that pays | 0.0% | +0.1% |
+
+**Reading.**
+- The file is usually named, but whether the next step *is* an open is not predictable from text: most steps after
+  an observation edit, run or search.
+- So injecting predictions loses money on every surface. On host hooks, where nothing Eden adds can be taken back,
+  it loses heavily.
+- This confirms the design's rule (§4): prediction warms Eden's own caches and suppliers, which is free to the
+  agent's window and shortens the wait for the next real need. It never injects on prediction alone.
+- The one cue that pays, a unique `find_file` hit, pays only where Eden can retract a miss, which is the proxy.
 
 ## D. Injection cost on a local model
 

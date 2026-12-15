@@ -114,7 +114,9 @@ from six triggers, strongest first:
 3. **Plan triggers.** The agent's stated plan in its previous answer ("I'll reschedule…", "next, open config.py").
 4. **Prediction triggers.** A small model predicts the agent's next one to three actions from the window (published
    self-speculating agents reach 61% next-call hit@1 at 4B; PoC F's heuristic 25% top-1, 42% top-5). Predicted needs
-   are **prefetched**, never injected on prediction alone.
+   are **prefetched** into Eden's own caches, never injected on prediction alone: PoC L priced injecting the predicted
+   read on 2,000 real sessions and it cost 27% more on host hooks (where an injection is permanent) and 5% more on
+   the proxy.
 5. **Uncertainty triggers** (local models). Token entropy and a linear probe on the model's state before and during
    generation (FLARE, DRAGIN, semantic-entropy probes; PoC B measures it on a 1.5B model).
 6. **Change triggers.** A supplier reports a change (MCP `subscriptions/listen`, mail push, a poll) that bears on an
