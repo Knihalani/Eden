@@ -18,6 +18,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | O | Can request-time lookups with no model reach the facts similarity misses? | Partly. Keys built at ingest (names, aliases, dates, action classes) lift reach from 49.5% (similarity top 10) to 71% (87–93% in three of five worlds), at ~115 candidates. The rest needs meaning at ingest |
 | P | Can a small on-device model write Eden's implication cards? | Not at 1.5B: it copies the prompt's example into most cards, and 2.1% of planted facts get a card whose actions meet the request's. At 3B with a neutral example: 65% of facts carded; cards plus keys reach 79% of hidden facts (91% on English worlds) with no model on the request path. The action vocabulary must rank, not gate |
 | Q | Can a small on-device model be the judge? | It can screen, not judge. At 3B it drops unrelated items (AUROC 0.95; 10% pass at 90% recall) but cannot tell a fact from its look-alike (0.67). 0.5B and 1.5B are near chance. The decision belongs to the agent's own model |
+| R | Can a model trained from scratch for one decision replace the device LLM? | Yes for recall, not yet for the final pick. A 14M-parameter linker (CPU, 1 hour, Eden's training worlds only) puts the hidden fact in its top 50 of ~1,500 items for 80% of tasks. With PoC O's keys that is 95.9% (99.0% at its top 100, 100% on English worlds), with no generative model. Against look-alikes it is still weak (AUROC 0.63; 3B: 0.67) at 2.4 ms per pair vs ~2 s. GPU runs with teacher-written minimal pairs: below |
 | I | Is a model's closed-book guess a better query than the question? | Slightly better for finding evidence (+2.8 points; preferences +11), worse for answering (47% → 39% with a 1.5B reader), and the guess's confidence cannot time injection. Not on the critical path |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
@@ -632,6 +633,56 @@ wrong, risky or need a change because of the item. P(yes) comes from the first t
 - Every cheap tier now measured agrees (relevance, NLI, 0.5–3B): the last decision belongs to a strong model.
 - On the device, the strong model already in the loop is **the agent's own**. It is called anyway, and it reads a
   few one-line candidates far better than any local judge.
+
+## R. Models trained from scratch, one per decision
+
+**Question.** PoCs P and Q: a general model small enough for a device (≤3B) cannot write reliable cards or judge
+look-alikes, and costs seconds per call. Can a tiny model trained from nothing, for one decision only, do better?
+
+**The linker** (`spec_link.py`) scores (request, item) → P(the item changes how the request should be done).
+
+What is specialised:
+- **Canonicalised input.** A name in both the request and the item becomes the same symbol in both (@1, @2);
+  other names become @x. Dates and weekdays become offsets from "now" (#d3, #past); amounts become $amt. The network
+  learns structure ("the same person, three days out"), not names.
+- **No vocabulary.** Hashed words plus hashed character trigrams, so any language and any name.
+- **A small transformer cross-encoder:** 4 layers, 192 wide, 14.4M parameters, 12.6M of them the hash table.
+
+**Data.** Eden's own hidden-context worlds, all suites except the five test suites, 3 seeds: 2,730 tasks. Each
+gives a positive (the planted item), a hard negative (the control world's look-alike), two cross negatives (other
+tasks' facts) and random items. No test template is trained on.
+
+**Test.** PoC Q's pairs, and the planted fact's rank among all ~1,500 items of its world. Five test suites, 97 tasks.
+
+**Result, first CPU run** (binary loss only, 4,000 steps, 57 min on 4 cores):
+
+| Measure | Linker (14M, from scratch) | Qwen2.5 3B as judge (PoC Q) |
+|---|---|---|
+| AUROC vs look-alike | 0.63 | 0.67 |
+| AUROC vs random item | 0.93 | 0.95 |
+| Time per pair, CPU | 2.4 ms | ~1,900 ms |
+| Size | ~58 MB fp32 (~15 MB int8) | ~2 GB |
+
+Rank of the hidden fact among all ~1,500 items of its world:
+
+| Cutoff | Linker alone | + names, aliases, dates | + all PoC O lanes | English worlds, all lanes |
+|---|---|---|---|---|
+| top 10 | 54.6% | 74.2% | 81.4% | 94.7% |
+| top 20 | 67.0% | 82.5% | 87.6% | 96.5% |
+| top 50 | 80.4% | 91.8% | **95.9%** | 98.2% |
+| top 100 | 86.6% | 95.9% | **99.0%** | **100%** |
+
+For comparison: bge-small's top 10 reaches 49.5%, and keys + 3B cards + similarity reach 79.4% (PoC P).
+
+**What this says.**
+- **Recall is solved without a generative model.** A 14M linker over every item, joined with lookups, reaches 96%
+  of hidden facts at its top 50 and 99% at its top 100. The 3B card model is not needed for recall.
+- **The final pick is not solved.** The top 6 hold the fact 44% of the time; telling the fact from its look-alike
+  ("the cert came through, the date holds" vs "the 10 Nov date is off") is still near the 3B model, because 2,730
+  examples cannot teach a network from nothing to read. The GPU runs below test teacher-written minimal pairs and a
+  listwise loss, aimed at exactly this.
+- **Cost.** Scanning all 1,500 items with a cross-encoder is ~3.6 s on this CPU: too slow for the request path. It
+  needs a recall encoder in front (PoC R2), or int8 and shorter items.
 
 ## Not run here, and why
 
