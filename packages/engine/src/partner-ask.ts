@@ -527,7 +527,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       }
     }
     if (this.config.askRerank > 0 && this.deps.crossEncoder && internal.push !== true && order.length > 1)
-      order = await this.reranked(cue, order, stale);
+      order = await this.reranked(s, cue, order, stale);
     let chosen = order.slice(0, limit);
     // `askReader` (D95): one budgeted model call reads the widened pool; the items it says bind lead, with its bearing.
     // An explicit ask waits `askReaderWaitMs` for it; the push waits for the reading itself (the observe that started
@@ -1143,11 +1143,13 @@ ${told}`
    * pair decides which candidate answers. Fail open: no scores within `semanticTimeoutMs`, or an error, and the order
    * stands.
    */
-  private async reranked(cue: Cue, order: Scored[], stale: (x: Scored) => boolean): Promise<Scored[]> {
+  private async reranked(s: Session, cue: Cue, order: Scored[], stale: (x: Scored) => boolean): Promise<Scored[]> {
     const head = order.slice(0, this.config.askRerank);
     const passages = head.map((x) => `${x.item.title ?? ""}\n${x.item.text ?? ""}`.slice(0, 2_000));
     const scores = await within(
-      this.deps.crossEncoder!.score(cue.raw, passages).catch(() => null),
+      this.deps
+        .crossEncoder!.score(this.config.askSpellModels ? this.spelledText(s, cue.raw) : cue.raw, passages)
+        .catch(() => null),
       this.config.semanticTimeoutMs,
     );
     if (!scores || scores.length !== head.length) return order;

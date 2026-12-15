@@ -124,3 +124,62 @@ describe("the encoder-read ask keeps a name's look-alike title (D2367)", () => {
     expect((await ask()).citations).toEqual([]);
   });
 });
+
+describe("askSpellModels (D2368)", () => {
+  const TYPO = "Who agreed to the transport pipeline contarct?";
+
+  test("the cross-encoder reads the question with the copy's spelling of a word it misspells", async () => {
+    const read: { query: string; passages: readonly string[] }[] = [];
+    await partner({ askRerank: 20 }, encoder(read)).ask({ ...scope, question: TYPO });
+    expect(read[0]?.query).toBe("Who agreed to the transport pipeline contract?");
+  });
+
+  test("off, it reads the question as written", async () => {
+    const read: { query: string; passages: readonly string[] }[] = [];
+    await partner({ askRerank: 20, askSpellModels: false }, encoder(read)).ask({ ...scope, question: TYPO });
+    expect(read[0]?.query).toBe(TYPO);
+  });
+});
+
+describe("the encoder-read ask seats every member of a thread (D2369)", () => {
+  const asked: ContextItem = {
+    id: "mail:asked",
+    sourceId: "mail",
+    ref: "asked",
+    title: "Budget review",
+    text: "Can we settle the budget review numbers for the offsite agenda before Friday?",
+    updatedAt: Date.parse("2026-11-02T10:00:00Z"),
+    meta: { from: "Ana <ana@example.com>", to: "Ben <ben@example.com>" },
+  };
+  const reply: ContextItem = {
+    id: "mail:reply",
+    sourceId: "mail",
+    ref: "reply",
+    title: "Re: Budget review",
+    text: "Approved at 40k.",
+    updatedAt: Date.parse("2026-11-03T10:00:00Z"),
+    meta: { from: "Ben <ben@example.com>", to: "Ana <ana@example.com>" },
+  };
+  const ask = (crossEncoder?: CrossEncoder) => {
+    const cache = new ItemCache();
+    cache.put(scope, [asked, reply], Date.now());
+    return corePartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      cache,
+      ...(crossEncoder ? { crossEncoder } : {}),
+      config: { askRerank: 20 },
+    }).ask({ ...scope, question: "What was decided on the budget review numbers?" });
+  };
+  const approves: CrossEncoder = {
+    id: "fake-ce",
+    score: async (_q, passages) => passages.map((p) => (p.includes("Approved") ? 5 : -5)),
+  };
+
+  test("with a cross-encoder the reply that answers leads", async () => {
+    expect((await ask(approves)).citations[0]?.itemId).toBe("mail:reply");
+  });
+
+  test("with none, the thread seats once, by its best word match", async () => {
+    expect((await ask()).citations.map((c) => c.itemId)).not.toContain("mail:reply");
+  });
+});

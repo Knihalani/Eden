@@ -65,7 +65,7 @@ import type { FrozenRecorded, FrozenSession, FrozenUnverifiable } from "./partne
 import { MAX_FROZEN_SESSIONS, MAX_RECORDED, freezeSession } from "./partner-freeze";
 import { citationsOf, PLAN_LEAD } from "./render";
 import { memoryStatementKey } from "./memory";
-import { contentWords } from "./partner-verdict";
+import { contentWords, ENCODER_READ } from "./partner-verdict";
 import { priorScore, rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
 import { safeLine } from "./line";
@@ -1055,6 +1055,22 @@ export abstract class PartnerDelivery extends PartnerCore {
     return out;
   }
 
+  /** `text` with each word `spelled` corrects replaced by the copy's own term (`askSpellModels`, D2368). */
+  protected spelledText(s: Session, text: string): string {
+    const cache = this.deps.cache;
+    const vocab = cache.peekVocab(s.scope);
+    if (!vocab || !this.config.askSpell) return text;
+    const has = (id: number) => cache.hasTerm(s.scope, id);
+    return text.replace(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu, (m) => {
+      const w = m.toLowerCase();
+      if ([...w].length < 4 || isStopword(w) || /\d/.test(w)) return m;
+      const own = vocab.lookup(w);
+      if (own >= 0 && has(own)) return m;
+      const fix = nearestTerm(w, vocab, has, (id) => cache.idfOf(s.scope, id));
+      return fix >= 0 && !isStopword(vocab.term(fix)) ? vocab.term(fix) : m;
+    });
+  }
+
   /** `askSpell`: the copy's term one edit from each question word the copy does not hold (D2362). */
   private spelled(s: Session, text: string, vocab: Vocab): number[] {
     const cache = this.deps.cache;
@@ -1585,7 +1601,10 @@ export abstract class PartnerDelivery extends PartnerCore {
         const refs = idNumbers(`${x.item.title} ${x.item.text}`);
         return !earlier.some((y) => sameRef(refs, y.item));
       });
-    return collapseThreads(deduped);
+    // An ask the cross-encoder reads (`ENCODER_READ`, D2369) seats every member of a thread: the collapse kept the
+    // member matching the most question words, and the reply holding the answer often matches fewer than the
+    // message it answers. The encoder reads each beside the question and decides.
+    return ENCODER_READ.has(cue) ? deduped : collapseThreads(deduped);
   }
 
   /**
@@ -1602,7 +1621,8 @@ export abstract class PartnerDelivery extends PartnerCore {
     if (!this.config.semanticRecall || !semantic) return undefined;
     const expanded = aliasExpand(this.deps.cache.aliasTable(s.scope), cue.entities);
     // `denseRaw` (D2365): an encoder reads the question as asked; the content-word bag is the lexical index's form.
-    const query = `${this.config.denseRaw ? cue.raw : cue.text} ${expanded.join(" ")}`;
+    const said = this.config.denseRaw ? cue.raw : cue.text;
+    const query = `${this.config.askSpellModels ? this.spelledText(s, said) : said} ${expanded.join(" ")}`;
     // Dense recall is additive: an endpoint or a cold backfill must never spend the ask's deadline before the
     // lexical answer can rank. The search continues behind the timeout and warms later turns.
     // Fact statements ride the same deadline in the same wait, never serially past it (`memorySeats`):

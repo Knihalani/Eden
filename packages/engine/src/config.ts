@@ -892,6 +892,12 @@ export interface EngineConfig {
   /** With `askRerank` and a cross-encoder: the dense hits an explicit ask's pool seats, past `semanticCandidates`. */
   askRerankDense: number;
   /**
+   * With `askSpell` (D2368): the dense query and the cross-encoder read the question with each correction in place of
+   * the word it corrects ("manufactuers" reads "manufacturers"), as the word search already reads it beside the word.
+   * A model meets a typo as unfamiliar sub-words and loses the word's meaning; the copy's own spelling restores it.
+   */
+  askSpellModels: boolean;
+  /**
    * The ask's entity discipline (D2216): where no model judgment reads the pool, the candidates holding the
    * request's entity lead it in their order, ahead of every other candidate. Off in the default since D2360: on
    * blind questions a capitalised place or common word ("Texas", "Lisa") is the entity, and its class led
@@ -1433,6 +1439,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   denseRaw: true,
   askRerank: 40,
   askRerankDense: 24,
+  askSpellModels: true,
   entityLead: false,
   staleSibling: false,
   groundedLead: false,
