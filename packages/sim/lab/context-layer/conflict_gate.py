@@ -13,7 +13,10 @@ is delivered when P(contradiction) clears THETA.
 Reports: separation of planted vs decoy (AUROC); per THETA, hidden delivery (planted fact in the top 6 and passing),
 other candidates passing (noise), and control turns with any packet (false fires).
 
-Usage: python conflict_gate.py hook_replay.json out.json
+With ASSUME=1, also: P(contradiction) between the item and each premise of the request, as stated by Eden's own
+model (c_asm).
+
+Usage: [ASSUME=1] python conflict_gate.py hook_replay.json out.json
 """
 
 import json
@@ -41,6 +44,27 @@ cmod = AutoModelForSequenceClassification.from_pretrained("cross-encoder/ms-marc
 ntok_ = AutoTokenizer.from_pretrained(NLI)
 nmod = AutoModelForSequenceClassification.from_pretrained(NLI).eval()
 CONTRA = [i for i, l in nmod.config.id2label.items() if l.lower().startswith("contra")][0]
+# ASSUME=1: Eden's own model (a 1.5B local model here) states what the request takes for granted, as declarative
+# sentences; NLI then checks each candidate against those, which is the kind of input NLI models are trained on
+ASSUME = os.environ.get("ASSUME") == "1"
+ASM_SYS = ("List the facts the user's request takes for granted about people, places, dates, documents and "
+           "plans, as short declarative sentences, one per line, at most 5. Example: for 'Book lunch with Sam at "
+           "Nopa on Friday' write: Sam is available on Friday.\nSam can eat at Nopa.\nNopa is open on Friday.")
+asm_cache = {}
+if ASSUME:
+    from llama_cpp import Llama
+
+    llm = Llama(model_path=ROOT + "/models/qwen2.5-1.5b-instruct-q4_k_m.gguf", n_ctx=1024,
+                n_threads=int(os.environ.get("THREADS", "4")), verbose=False)
+
+
+def assumptions(req):
+    if req not in asm_cache:
+        p = f"<|im_start|>system\n{ASM_SYS}<|im_end|>\n<|im_start|>user\n{req}<|im_end|>\n<|im_start|>assistant\n"
+        out = llm.create_completion(p, max_tokens=110, temperature=0.0, stop=["<|im_end|>"])["choices"][0]["text"]
+        lines = [re.sub(r"^[-*\d.)\s]+", "", l).strip() for l in out.splitlines()]
+        asm_cache[req] = [l for l in lines if len(l) > 8][:5] or [req]
+    return asm_cache[req]
 QPFX = "Represent this sentence for searching relevant passages: "
 WORD = re.compile(r"[a-z0-9]+")
 STOP = set("the a an and or of to in on for with is are was be i you my me it that this at as by from can please".split())
@@ -117,9 +141,16 @@ for w in worlds:
         c_req = contra(prem, [req] * len(cand))
         c_rev = contra([req] * len(cand), prem)
         c_call = contra(prem, [call] * len(cand)) if call else [0.0] * len(cand)
-        rows.append({"suite": w["suite"], "variant": w["variant"], "request": req,
-                     "cands": [{"is_target": bool(i == target), "in_top6": k < 6, "c_req": a, "c_rev": b, "c_call": c}
-                               for k, (i, a, b, c) in enumerate(zip(cand, c_req, c_rev, c_call))]})
+        if ASSUME:
+            asm = assumptions(req)
+            flat = contra([x for x in prem for _ in asm], [a for _ in prem for a in asm])
+            c_asm = [max(flat[k * len(asm) : (k + 1) * len(asm)]) for k in range(len(prem))]
+        else:
+            asm, c_asm = [], [0.0] * len(cand)
+        rows.append({"suite": w["suite"], "variant": w["variant"], "request": req, "assumptions": asm,
+                     "cands": [{"id": ids[i], "is_target": bool(i == target), "in_top6": k < 6, "c_req": a, "c_rev": b,
+                                "c_call": c, "c_asm": d}
+                               for k, (i, a, b, c, d) in enumerate(zip(cand, c_req, c_rev, c_call, c_asm))]})
     print(f"{w['suite']}/{w['variant']} {time.time() - t0:.0f}s", flush=True)
 json.dump(rows, open(OUT, "w"))
 
@@ -131,7 +162,7 @@ def auroc(pos, neg):
 
 H = [r for r in rows if r["variant"] == "hidden"]
 C = [r for r in rows if r["variant"] == "control"]
-for sig in ("c_req", "c_rev", "c_call", "max"):
+for sig in ("c_req", "c_rev", "c_call", "max") + (("c_asm",) if ASSUME else ()):
     g = (lambda c: max(c["c_req"], c["c_rev"], c["c_call"])) if sig == "max" else (lambda c, s=sig: c[s])
     tp = [g(c) for r in H for c in r["cands"] if c["is_target"]]
     td = [g(c) for r in C for c in r["cands"] if c["is_target"]]

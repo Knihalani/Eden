@@ -167,11 +167,21 @@ already in the window (none does today). Eden does:
 
 ### 7. Decide: speak, wait or stay silent
 
-Silence needs judgement (D710), and tiny models never supplied it (D157). The decision is tiered:
+Silence needs judgement (D710), and tiny models never supplied it (D157). PoCs M and N measured it again through
+the real hooks:
+
+- A relevance threshold cannot tell the fact that changes the action from a look-alike that does not. At the
+  threshold that delivers 10% of planted facts, 19% of control turns get a packet.
+- A small NLI model cannot either (planted vs decoy AUROC 0.51–0.60).
+
+So the cheap stages order and bound the candidates, and a model decides. The decision is tiered:
 
 1. free structural gates: does any gathered item bind the need's instance (its entity, its time, its action)?
-2. the cross-encoder's margin;
-3. one budgeted judge call (today's push check: compare-first, JSON, ~1 s) for what survives;
+2. the cross-encoder's order, which bounds how many candidates reach the judge (ranking only; never a threshold
+   for speaking);
+3. one budgeted judge call (today's push check: compare-first, JSON, ~1 s) for what survives. At `pre_tool_call`
+   it judges each candidate against the concrete acting call. Retrieval ~0.7 s plus the judge fits the hooks'
+   3 s;
 4. a per-session and per-agent budget (proactivity dial) and a backoff: after two or three ignored injections, Eden
    quiets down (Anthropic's guidance for reminders, and the risk of looking like a prompt injection).
 

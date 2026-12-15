@@ -14,6 +14,8 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | D | What does injection cost on a local model? | With the session's KV reused: 1.4 s to inject 158 tokens vs 14.6 s to rebuild a 2k-token session on CPU; stop–inject–resume mid-answer 1.6 s; restoring a saved session 0.4 s |
 | H | Can a context layer resolve conflicts between suppliers without a model? | On FactConsolidation, "the later of two near-identical facts wins" lifted the right top-1 fact from 53→78% (6k) and 58→89% (32k) |
 | M | Through real agent hooks (`pre_llm_call` + `pre_tool_call`), does the hidden fact reach the agent before it acts? | Retrieval puts it in the top 3 for 45% of tasks (control decoys 49%). A relevance gate cannot tell them apart: at a threshold firing on 19% of control turns it delivers 10%. The agent's real acting call is a worse query than the message (22% vs 42%). Hooks fit the time budget (0.7–1 s); a sidecar draft does not (p90 3.2 s) |
+| N | Can a small NLI model judge "does this item change the action" instead of an LLM? | No. Planted vs decoy AUROC 0.51–0.60 across item→request, request→item, item→acting call and item→premises written by Eden's model; ~90% of control turns would fire. The judge stays a real model call, which fits the hook budget |
+| I | Is a model's closed-book guess a better query than the question? | Slightly better for finding evidence (+2.8 points; preferences +11), worse for answering (47% → 39% with a 1.5B reader), and the guess's confidence cannot time injection. Not on the critical path |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
 | A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | see below |
@@ -170,6 +172,86 @@ The RD total breaks the 3 s budget at p90 on a CPU.
 - Its reaction to a block is not measured (`RETRY=1` records it, but a 1.5B model's rewrite says little about an
   API model's).
 - The TAU sweep holds the agent's call fixed.
+
+## N. A cheap conflict gate (NLI)
+
+**Question.** PoC M showed relevance cannot decide whether to speak. Can a small NLI cross-encoder (DeBERTa-v3-base,
+184M parameters, CPU) replace the judge? It would score whether a candidate *contradicts* what the agent is about to
+do; the planted facts contradict the request's premise and the decoys confirm it.
+
+**Method.** We take the request's top 6 candidates for each of the 194 tasks (the `pre_llm_call` packet before any
+gate) and score P(contradiction) four ways (`conflict_gate.py`):
+
+- **c_req:** item → request.
+- **c_rev:** request → item.
+- **c_call:** item → the agent's real acting call from PoC M.
+- **c_asm:** item → each premise of the request, as written by Eden's own model ("Katherine is the contact for the
+  renewal"), with `ASSUME=1`. This keeps NLI on the declarative sentences it was trained on.
+
+The ceiling is 47.4%: the share of tasks with the planted fact in the top 6.
+
+| Signal | AUROC planted vs decoy | Hidden delivered / control turns fired, θ = 0.5 | θ = 0.9 |
+|---|---|---|---|
+| c_req | 0.602 | 22.7% / 91.8% | 19.6% / 88.7% |
+| c_rev | 0.561 | 19.6% / 89.7% | 18.6% / 87.6% |
+| c_call | 0.507 | 14.4% / 75.3% | 13.4% / 70.1% |
+| c_asm (premises) | 0.559 | 24.7% / 87.6% | 21.6% / 84.5% |
+
+**Reading.** All four signals fail.
+
+- The model calls most candidates contradictions of most requests: 3 noise items per turn pass even at θ = 0.9.
+- Planted facts and decoys separate barely above chance.
+- Premises help in the cases they name. "Aiko is on leave" against "Aiko receives the draft" scores 0.99 vs 0.01
+  for the decoy. But a 1.5B model rarely names the premise that breaks ("Jamie can eat shellfish", "8 am suits
+  Ethan").
+- This is D157 again: no small model replaces the judgement.
+
+**For the design.**
+- The decide step keeps a real model judgement per surviving candidate (today's push check).
+- The hook timings say it fits: retrieval ~0.7 s plus a ~1 s judge is inside `pre_llm_call`'s 3 s.
+- What a cheap stage *can* do is order the candidates and bound how many reach the judge.
+
+## I. The hallucination as the query (draft-as-query)
+
+**Question.** A request rarely names the fact it needs. A model asked to answer *without* the fact writes a guess in
+the fact's own vocabulary ("You graduated with a Bachelor's in…"). Is that guess a better query?
+
+**Integration fit.** On an API-model agent Eden cannot see the agent's draft before it answers. So the drafter is
+Eden's own model role, inside `pre_llm_call`, or the agent's *previous* answer, seen through the proxy or hooks.
+
+**Method.** LongMemEval-S, 36 questions (6 per type), with a 1.5B local model:
+
+1. A closed-book draft.
+2. Retrieval (BM25 top 50 → cross-encoder → a 768-token window) by the question, and by question + draft.
+3. An answer from each window.
+4. A trigger arm: inject only when the draft's least likely token falls below a logprob threshold
+   (`draft_query.py`).
+
+| | Question | Question + draft |
+|---|---|---|
+| Evidence in the 768-token window | 77.8% | 80.6% |
+| Answer accuracy (lenient match) | **47.2%** | 38.9% |
+| Closed-book draft accuracy | 5.6% | |
+
+**By type.**
+- Preference questions gain the most evidence (16.7 → 27.8%), but answers stay at 0%.
+- Single-session-assistant answers drop from 100% to 67%.
+- Temporal answers drop from 33% to 17%.
+
+**Confidence as the trigger.** The draft's least likely token is below −0.5 on 94% of questions and below −2 on 3%.
+No threshold separates "knows" from "guesses" at this size.
+
+**Time.** Each draft cost 1.2 s uncontended (PoC M's runs) and 12 s median on the shared CPU here.
+
+**Reading.**
+- **The idea is real but small.** The guess does carry the evidence's vocabulary: +2.8 points of evidence, +11 on
+  preferences.
+- **It costs accuracy.** The guess also pulls in turns that match the *wrong* answer it made up, and a small reader
+  follows them.
+- **A 1.5B model's confidence cannot decide when to inject.**
+- **Verdict for the design:** draft-as-query is not on the critical path of any surface. Where Eden sees an
+  agent's previous answer (proxy, hooks that expose the transcript), that answer's *named entities* may serve as
+  extra queries for the next turn. Measuring that needs an API agent's real answers (paid calls).
 
 ## L. Is prefetching into the window worth it? Priced per surface
 
