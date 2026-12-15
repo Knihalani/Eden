@@ -684,6 +684,27 @@ For comparison: bge-small's top 10 reaches 49.5%, and keys + 3B cards + similari
 - **Cost.** Scanning all 1,500 items with a cross-encoder is ~3.6 s on this CPU: too slow for the request path. It
   needs a recall encoder in front (PoC R2), or int8 and shorter items.
 
+**R2, the recall encoder** (`spec_recall.py`). A dual encoder, so items are encoded once at ingest and a request
+scores every item with a lookup. Two specialised pieces:
+- **Identity tokens.** A name, an email's name and organisation parts, and a resolved calendar day each get a fixed
+  random vector seeded by its value. It is never trained, and it is added again at the output. The same person or
+  day therefore matches whatever the name is: the network learns *when* identity matters and cannot memorise names.
+- **Absolute days.** "Friday" in a request made on Tuesday 3 Nov and "6 Nov" in an item become the same day token.
+
+The rest: late interaction over per-token vectors (MaxSim), 2 layers, 128 wide, 8.8M parameters, trained
+contrastively on the same training worlds. First CPU run, 3,000 steps, 20 min:
+
+| Cutoff | Encoder alone | + all PoC O lanes | + linker top 50 |
+|---|---|---|---|
+| top 10 | 27.8% | 76.3% | 88.7% |
+| top 50 | 60.8% | 87.6% | 93.8% |
+| top 100 | 69.1% | 90.7% | 94.8% |
+| top 200 | 80.4% | 92.8% | 99.0% |
+
+Cost on this CPU: **0.9 ms per item at ingest, 6.5 ms per request to score all ~1,500 items.** It is weaker than the
+linker and ~500× cheaper per request, so it serves as the prefilter: its top 200 plus the key hits hold 92.8% of the
+facts, and the linker then reads ~300 candidates (~0.7 s on this CPU) instead of 1,500.
+
 ## Not run here, and why
 
 Two mechanisms were left for phase 5 (local mode) instead of being run here. Both need the agent's own model
