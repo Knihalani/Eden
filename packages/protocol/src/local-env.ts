@@ -23,4 +23,5 @@ export const LOCAL_MODEL_ENV = [
   "EDEN_EMBED_ONNX",
   "EDEN_ORT_MODULE",
   "EDEN_EMBED_QUERY_PREFIX",
+  "EDEN_RERANK_ONNX",
 ] as const;

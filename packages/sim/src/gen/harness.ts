@@ -15,7 +15,15 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ContextPartner, ItemCache, SemanticIndex } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { Budget, LocalEmbedder, OnnxEmbedder, StaticEmbedder, type Embedder } from "@eden/llm";
+import {
+  Budget,
+  LocalEmbedder,
+  OnnxCrossEncoder,
+  OnnxEmbedder,
+  StaticEmbedder,
+  type CrossEncoder,
+  type Embedder,
+} from "@eden/llm";
 import type { AskResponse, ContextItem, Scope } from "@eden/protocol";
 import { McpSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
 import type { Corpus, CorpusSource, SourceKind } from "./corpus";
@@ -215,6 +223,39 @@ function embedderOf(options: {
   return options.embed ? new LocalEmbedder({ ...options.embed, ...prefix }) : undefined;
 }
 
+/**
+ * The cross-encoder for `askRerank` (D2366): `EDEN_RERANK_ONNX` loads one in process, as eden-local does; the lab's
+ * `EDEN_RERANK_URL` posts `{query, documents}` to a scoring endpoint answering `{scores}` instead.
+ */
+function crossEncoderOf(): CrossEncoder | undefined {
+  const dir = process.env.EDEN_RERANK_ONNX;
+  if (dir)
+    return new OnnxCrossEncoder({
+      dir,
+      ...(process.env.EDEN_ORT_MODULE ? { runtime: process.env.EDEN_ORT_MODULE } : {}),
+    });
+  const url = process.env.EDEN_RERANK_URL;
+  if (!url) return undefined;
+  return {
+    id: `http-ce:${url}`,
+    async score(query, documents) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query, documents }),
+      });
+      if (!res.ok) throw new Error(`rerank ${res.status}`);
+      return ((await res.json()) as { scores: number[] }).scores;
+    },
+  };
+}
+
+/** The partner's `crossEncoder` dependency, when one is configured. */
+function rerankDeps(): { crossEncoder?: CrossEncoder } {
+  const crossEncoder = crossEncoderOf();
+  return crossEncoder ? { crossEncoder } : {};
+}
+
 /** The dense lane over that embedder, holding `denseWindow` items per user when set. */
 function denseOf(options: Parameters<typeof embedderOf>[0] & { denseWindow?: number }): SemanticIndex | undefined {
   const embedder = embedderOf(options);
@@ -255,6 +296,7 @@ export async function openHarness(
     config: { compactAsk: true, ...options.config },
     now,
     ...(semantic ? { semantic } : {}),
+    ...rerankDeps(),
   });
   const scope: Scope = { tenantId: "gen", userId: corpus.id };
   await partner.observe({ ...scope, sessionId: "gen-start", at: now(), kind: "session_start", agent: "gen" });

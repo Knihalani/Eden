@@ -116,4 +116,25 @@ describe("embedding endpoint configuration", () => {
       modelRolesFromEnv({ EDEN_EMBED_ONNX: join(dir, "missing") }, undefined, local, embedder([])),
     ).toThrow();
   });
+
+  test("an in-process cross-encoder rides beside any roles, or none (D2366)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eden-onnx-ce-env-"));
+    const bert = { type: "WordPiece", unk_token: "[UNK]", vocab: { "[UNK]": 0, "[CLS]": 1, "[SEP]": 2 } };
+    writeFileSync(
+      join(dir, "tokenizer.json"),
+      JSON.stringify({ pre_tokenizer: { type: "BertPreTokenizer" }, model: bert }),
+    );
+    writeFileSync(join(dir, "model.onnx"), "");
+    const alone = modelRolesFromEnv({ EDEN_RERANK_ONNX: dir }, undefined, local, embedder([]));
+    expect(alone.crossEncoder?.id.startsWith("onnx-ce:")).toBe(true);
+    expect(alone.semantic).toBeNull();
+    expect(alone.reader).toBeNull();
+    const beside = modelRolesFromEnv({ EDEN_RERANK_ONNX: dir, EDEN_EMBED_ONNX: dir }, undefined, local, embedder([]));
+    expect(beside.crossEncoder).toBeDefined();
+    expect(beside.semantic?.id.startsWith("onnx:")).toBe(true);
+    expect(modelRolesFromEnv({}, undefined, local, embedder([])).crossEncoder).toBeUndefined();
+    expect(() =>
+      modelRolesFromEnv({ EDEN_RERANK_ONNX: join(dir, "missing") }, undefined, local, embedder([])),
+    ).toThrow();
+  });
 });

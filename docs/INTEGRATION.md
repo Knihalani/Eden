@@ -1034,6 +1034,11 @@ the poll, the slow-path queue, vocabulary release). Run it as shipped:
   `onnxruntime-node` (or names its module in `EDEN_ORT_MODULE`). The two are exclusive: set one. An encoder
   trained with a query instruction reads it from `EDEN_EMBED_QUERY_PREFIX` (bge's is `Represent this sentence for
   searching relevant passages: `); it is put before the question only, never before an item (D2365).
+- **A cross-encoder reorders the ask's pool** when `EDEN_RERANK_ONNX` names a directory holding a BERT-family
+  reranker's ONNX export and its `tokenizer.json` (ms-marco-MiniLM-L-6-v2 is what D2366 measured), run in process by
+  the same `onnxruntime-node` install. It reads the question and each of the pool's leading candidates together and
+  puts the ones that answer first; with no reranker configured, or one that fails or is slow, the order stands.
+  Independent of the model roles and of the encoder: no key, no endpoint.
 - **Without a key**, the same default runs its no-model path: nothing to change. The push's candidates make no model
   call and run there too (D276): a request that acts or opens like an instruction gets up to five items to check, at $0.
 - Pass the client's default wait (3,000 ms on a sent user message, `DEFAULT_WAIT_MS`); see the waitMs section above.

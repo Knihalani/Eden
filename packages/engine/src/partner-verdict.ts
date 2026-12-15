@@ -17,7 +17,7 @@
  */
 import { createHash } from "node:crypto";
 import type { SourceMap } from "@eden/graph";
-import type { Budget, Model, Reservation } from "@eden/llm";
+import type { Budget, CrossEncoder, Model, Reservation } from "@eden/llm";
 import {
   MAX_QUESTION_CHARS,
   scopeKey,
@@ -250,6 +250,11 @@ export interface PartnerDeps {
    * entity, temporal, card and intent recall run exactly as before.
    */
   semantic?: SemanticIndex;
+  /**
+   * A cross-encoder (`@eden/llm`'s `OnnxCrossEncoder`) reading the question and a candidate together, for the ask's
+   * `askRerank` pass. Absent: the fused order stands.
+   */
+  crossEncoder?: CrossEncoder;
   /**
    * An opt-in outcome utility model (`outcome-gate.ts`) trained outside the engine. Present, its best high-utility
    * candidates earn supplemental judge seats; absent, candidate choice is unchanged.

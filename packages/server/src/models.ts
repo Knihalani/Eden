@@ -45,10 +45,12 @@
 import { escapeRegExp } from "@eden/primitives";
 import {
   LocalEmbedder,
+  OnnxCrossEncoder,
   OnnxEmbedder,
   LocalModel,
   OpenRouterModel,
   RateHold,
+  type CrossEncoder,
   type Embedder,
   type LocalEmbedderOptions,
   type LocalModelOptions,
@@ -64,6 +66,8 @@ export const DEFAULT_USD_PER_TENANT_DAY = 25;
 export interface ModelRoles {
   /** The dense-recall embedding model, when EDEN_EMBED_MODEL and an endpoint are configured; otherwise null. */
   semantic?: Embedder | null;
+  /** The ask's cross-encoder (D2366), when EDEN_RERANK_ONNX names one; independent of the model roles. */
+  crossEncoder?: CrossEncoder | null;
   /** The ask-time reader's model (D95), routed for throughput: the reader is on the request path. */
   reader: Model | null;
   /** The card and intent model (D59, D87), routed for price: no user waits on it (D66). */
@@ -129,6 +133,28 @@ export function modelRolesFromEnv(
   make: MakeRoleModel = (options) => new OpenRouterModel(options),
   makeLocal: MakeLocalModel = (options) => new LocalModel(options),
   makeEmbedder: (options: LocalEmbedderOptions) => Embedder = (options) => new LocalEmbedder(options),
+): ModelRoles {
+  const roles = rolesFromEnv(env, make, makeLocal, makeEmbedder);
+  const crossEncoder = crossEncoderOf(env);
+  return crossEncoder ? { ...roles, crossEncoder } : roles;
+}
+
+/**
+ * `EDEN_RERANK_ONNX` (D2366): a cross-encoder's ONNX export run in process for the ask's `askRerank` pass, loaded as
+ * `EDEN_EMBED_ONNX` is (ONNX Runtime from `EDEN_ORT_MODULE` when set). Independent of every model role: no key, no
+ * endpoint.
+ */
+function crossEncoderOf(env: Record<string, string | undefined>): CrossEncoder | null {
+  const dir = env.EDEN_RERANK_ONNX;
+  if (!dir) return null;
+  return new OnnxCrossEncoder({ dir, ...(env.EDEN_ORT_MODULE ? { runtime: env.EDEN_ORT_MODULE } : {}) });
+}
+
+function rolesFromEnv(
+  env: Record<string, string | undefined>,
+  make: MakeRoleModel,
+  makeLocal: MakeLocalModel,
+  makeEmbedder: (options: LocalEmbedderOptions) => Embedder,
 ): ModelRoles {
   const usdPerTenantDay = tenantCap(env.EDEN_MODEL_USD_PER_TENANT_DAY);
   const baseUrl = env.EDEN_MODEL_BASE_URL;

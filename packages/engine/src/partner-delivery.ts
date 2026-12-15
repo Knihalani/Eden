@@ -1726,6 +1726,13 @@ export abstract class PartnerDelivery extends PartnerCore {
       // even-odds point either way.
       for (const { hit, logit } of reranked) out.set(hit.id, 1 / (1 + Math.exp(-logit)));
     } else if (hits?.length) {
+      // `askRerankDense` (D2366): a cross-encoder reading the fused pool decides which candidate answers, so the
+      // dense lane nominates deeper there — the reranker is what keeps the deeper tail out of the answer.
+      const budget = Math.trunc(
+        rankOnly && this.deps.crossEncoder && this.config.askRerank > 0
+          ? Math.max(this.config.semanticCandidates, this.config.askRerankDense)
+          : this.config.semanticCandidates,
+      );
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
       const top = Math.max(...hits.map((h) => h.score));
       const floor = rankOnly
@@ -1748,7 +1755,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         const noise = this.deps.semantic?.noiseWeightOf(s.scope, hit.id) ?? 1;
         const evidence = noise < 0.25 ? hit.score : (hit.raw ?? hit.score);
         if (evidence < floor) continue;
-        if (taken >= Math.trunc(this.config.semanticCandidates)) break;
+        if (taken >= budget) break;
         out.set(hit.id, hit.score);
         taken++;
       }

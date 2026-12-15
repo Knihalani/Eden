@@ -882,6 +882,18 @@ export interface EngineConfig {
    */
   denseRaw: boolean;
   /**
+   * An explicit ask reads its pool's first this-many candidates with the host's cross-encoder (D2366), the question
+   * and each item read together, and reorders them by that relevance (stale copies still last); the rest keep their
+   * place behind. 0, or no cross-encoder configured: the fused order stands. Bounded by `semanticTimeoutMs`. Lexical
+   * and dense ranks nominate, the encoder decides: on dev it cited more on both source kinds, most on the indirect
+   * wordings, and a deeper dense nomination (`askRerankDense`) added more.
+   */
+  askRerank: number;
+  /** With `askRerank` and a cross-encoder: the dense hits an explicit ask's pool seats, past `semanticCandidates`. */
+  askRerankDense: number;
+  /** Lab: the reranker reads the item's sender after its title. */
+  askRerankFrom: boolean;
+  /**
    * The ask's entity discipline (D2216): where no model judgment reads the pool, the candidates holding the
    * request's entity lead it in their order, ahead of every other candidate. Off in the default since D2360: on
    * blind questions a capitalised place or common word ("Texas", "Lisa") is the entity, and its class led
@@ -1421,6 +1433,9 @@ export const DEFAULT_CONFIG: EngineConfig = {
   dayYearFloor: false,
   denseFusion: 60,
   denseRaw: true,
+  askRerank: 40,
+  askRerankDense: 24,
+  askRerankFrom: false,
   entityLead: false,
   staleSibling: false,
   groundedLead: false,

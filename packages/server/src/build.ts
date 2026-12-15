@@ -506,6 +506,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     ...(reader ? { reader } : {}),
     ...(checker ? { checker } : {}),
     ...(semantic ? { semantic } : {}),
+    ...(models.crossEncoder ? { crossEncoder: models.crossEncoder } : {}),
     onTrace: options.onTrace,
     ...(options.onUsage ? { onUsage: options.onUsage } : {}),
     gatePool: options.gatePool,

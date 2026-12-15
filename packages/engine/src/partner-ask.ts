@@ -524,6 +524,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
         order = [...band, ...order.filter((x) => !seated.has(x.item.id))];
       }
     }
+    if (this.config.askRerank > 0 && this.deps.crossEncoder && internal.push !== true && order.length > 1)
+      order = await this.reranked(cue, order, stale);
     let chosen = order.slice(0, limit);
     // `askReader` (D95): one budgeted model call reads the widened pool; the items it says bind lead, with its bearing.
     // An explicit ask waits `askReaderWaitMs` for it; the push waits for the reading itself (the observe that started
@@ -1133,6 +1135,28 @@ ${told}`
         : {}),
     };
   }
+  /**
+   * `askRerank` (D2366): the pool's head read by the cross-encoder, the question and each item together, reordered by
+   * that relevance — stale copies still after the rest. Lexical and dense ranks only nominate; a model that reads the
+   * pair decides which candidate answers. Fail open: no scores within `semanticTimeoutMs`, or an error, and the order
+   * stands.
+   */
+  private async reranked(cue: Cue, order: Scored[], stale: (x: Scored) => boolean): Promise<Scored[]> {
+    const head = order.slice(0, this.config.askRerank);
+    const passages = head.map((x) => {
+      const from = this.config.askRerankFrom ? (x.item.meta?.from ?? "") : "";
+      return `${x.item.title ?? ""}\n${from ? `From: ${from}\n` : ""}${x.item.text ?? ""}`.slice(0, 2_000);
+    });
+    const scores = await within(
+      this.deps.crossEncoder!.score(cue.raw, passages).catch(() => null),
+      this.config.semanticTimeoutMs,
+    );
+    if (!scores || scores.length !== head.length) return order;
+    const at = new Map(head.map((x, i) => [x, scores[i]!] as const));
+    head.sort((a, b) => Number(stale(a)) - Number(stale(b)) || at.get(b)! - at.get(a)!);
+    return [...head, ...order.slice(head.length)];
+  }
+
   /**
    * `askReader` (D95, `reader.ts`): the reader's verdict on an ask about an action, over the first `askReaderPool`
    * distinct candidates of `ranked` (the ask's pool in its order, then the rest it scored). The items it says bind
