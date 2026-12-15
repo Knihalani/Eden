@@ -306,6 +306,7 @@ local; an agent whose model is local can share that endpoint.
 | Batched masking of older history, cache epochs | yes | no: the host owns history; Eden keeps its own additions small and sends each once (D385) | no | yes |
 | Transient injection (gone after one call) | yes (mid-conversation system message, `clear_at`) | no: hosts keep injected context in history, so a packet is permanent and must earn its tokens | no | yes |
 | Draft-as-query (PoC I: +2.8 points of evidence, lower answer accuracy; not on the critical path) | the agent's previous answer's entities, as extra queries for the next turn | off the critical path only: the draft took most of the 3 s wait (p90 3.2 s with retrieval, PoC M) | no | the agent's own draft |
+| Miss trigger (the agent says it could not find or does not know) | yes | where the host exposes the answer (Claude Code transcript at Stop) | no | yes |
 | Uncertainty trigger, KV reuse, mid-generation injection | no (API model) | no | no | yes (PoC B, D) |
 
 Three consequences shape the build order:
