@@ -684,6 +684,19 @@ For comparison: bge-small's top 10 reaches 49.5%, and keys + 3B cards + similari
 - **Cost.** Scanning all 1,500 items with a cross-encoder is ~3.6 s on this CPU: too slow for the request path. It
   needs a recall encoder in front (PoC R2), or int8 and shorter items.
 
+**GPU runs (Devin, one T4), Eden's worlds with 8 seeds** (72,800 pairs; binary loss):
+
+| Run | Params | AUROC vs look-alike | vs random | top 1 | top 10 | top 50 | top 100 | median rank | GPU time |
+|---|---|---|---|---|---|---|---|---|---|
+| CPU, 3 seeds (above) | 14.4M | 0.63 | 0.93 | 14% | 55% | 80% | 87% | 9 | – |
+| A: 192 wide, 4 layers, 6k steps | 14.4M | **0.66** | **0.96** | **28%** | **57%** | **81%** | **92%** | **7** | 9 min |
+| B: 384 wide, 6 layers, 20k steps | 35.9M | 0.61 | 0.92 | 14% | 37% | 58% | 66% | 28 | 77 min |
+
+The bigger model is *worse* on every measure, while its training loss goes to ~0. This is data-limited, not
+capacity-limited: the network memorises Eden's ~900 templates. More seeds of the same templates help a little (A vs
+CPU). Small stays right for the device, and the gains have to come from more varied data (teacher-written pairs)
+and from learning to read first (pretraining): the next two GPU jobs.
+
 **R2, the recall encoder** (`spec_recall.py`). A dual encoder, so items are encoded once at ingest and a request
 scores every item with a lookup. Two specialised pieces:
 - **Identity tokens.** A name, an email's name and organisation parts, and a resolved calendar day each get a fixed
