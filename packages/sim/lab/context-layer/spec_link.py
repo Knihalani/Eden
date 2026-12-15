@@ -43,7 +43,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-TRAIN, TEST, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 DIM = int(os.environ.get("DIM", "192"))
 LAYERS = int(os.environ.get("LAYERS", "4"))
 STEPS = int(os.environ.get("STEPS", "6000"))
@@ -243,6 +242,7 @@ def auroc(pos, neg):
 
 
 def main():
+    TRAIN, TEST, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
     train_w = load(TRAIN, lambda s: s not in TEST_SUITES)
     test_w = load(TEST, lambda s: s in TEST_SUITES)
     test_templates = {t["template"] for w in test_w for t in w["tasks"]}
