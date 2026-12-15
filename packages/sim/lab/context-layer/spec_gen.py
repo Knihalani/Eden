@@ -13,6 +13,11 @@ No test world or template is shown to the model: the grammar is generic. Output:
 
 Usage: python spec_gen.py OUT.jsonl N
        python spec_gen.py --judge TEST_DUMP.jsonl OUT.json   the teacher as judge on PoC Q's test (the ceiling)
+       python spec_gen.py --label GEN.jsonl OUT.jsonl        the teacher's P(yes) for each line's fact, look-alike and
+                                                             related item, and for its request against another
+                                                             line's fact (a cross pair); spec_link.py uses these as
+                                                             soft targets (SOFT=1) and drops lines the teacher
+                                                             contradicts (FILTER=1)
 Env: MODEL (an instruct model vLLM can load; pick one that fits the GPU), TP (tensor parallel, 1), SEED (11)
 """
 
@@ -148,9 +153,44 @@ def judge(dump, out):
           f"vs random {auroc(get('planted'), get('random')):.3f}")
 
 
+def label(inp, out):
+    from vllm import LLM, SamplingParams
+
+    llm = LLM(model=MODEL, tensor_parallel_size=int(os.environ.get("TP", "1")), max_model_len=4096,
+              gpu_memory_utilization=0.9)
+    tok = llm.get_tokenizer()
+    lines = [json.loads(x) for x in open(inp)]
+    r = random.Random(9)
+    prompts, keys = [], []
+    for i, d in enumerate(lines):
+        other = lines[r.randrange(len(lines))]
+        d["cross"] = other["fact"]
+        for k in ("fact", "lookalike", "related", "cross"):
+            it = d[k]
+            body = (f"Request: {d['request']}\n\nItem:\n{str(it.get('title', ''))[:160]}\n"
+                    f"{str(it.get('text', ''))[:700]}\n\nShould the request change because of this item?")
+            prompts.append(tok.apply_chat_template([{"role": "system", "content": JUDGE_SYS},
+                                                    {"role": "user", "content": body}],
+                                                   tokenize=False, add_generation_prompt=True))
+            keys.append((i, k))
+    outs = llm.generate(prompts, SamplingParams(temperature=0, max_tokens=1, logprobs=20))
+    for (i, k), o in zip(keys, outs):
+        top = o.outputs[0].logprobs[0]
+        y = sum(math.exp(v.logprob) for v in top.values() if v.decoded_token.strip().lower() in ("yes", "y"))
+        n = sum(math.exp(v.logprob) for v in top.values() if v.decoded_token.strip().lower() in ("no", "n"))
+        lines[i]["p_" + k] = y / (y + n) if y + n > 0 else 0.5
+    with open(out, "w") as f:
+        for d in lines:
+            f.write(json.dumps(d, ensure_ascii=False) + "\n")
+    ok = sum(d["p_fact"] > 0.5 and d["p_lookalike"] < 0.5 for d in lines)
+    print(f"labelled {len(lines)} lines; teacher agrees with the writer on {ok} ({ok / max(1, len(lines)):.0%})")
+
+
 def main():
     if sys.argv[1] == "--judge":
         return judge(sys.argv[2], sys.argv[3])
+    if sys.argv[1] == "--label":
+        return label(sys.argv[2], sys.argv[3])
     from vllm import LLM, SamplingParams
 
     OUT, N = sys.argv[1], int(sys.argv[2])

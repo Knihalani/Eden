@@ -28,7 +28,8 @@ Usage: python spec_link.py TRAIN_DUMP.jsonl TEST_DUMP.jsonl OUT.json
 Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|cuda), RANKALL (1), LR (5e-4),
      LISTWISE (1.0: weight of the loss that makes each positive outscore its own negatives), GEN (spec_gen.py
      outputs, comma-separated, added to the training groups), INIT (a spec_pretrain.py checkpoint to start from),
-     DIR (1: the ingest-time person -> organisation directory marks a named person's organisation in items)
+     SOFT (1: train on the teacher's P(yes) from spec_gen.py --label), FILTER (1: drop
+     generated lines the teacher contradicts), DIR (1: the ingest-time person -> organisation directory marks a named person's organisation in items)
 """
 
 import json
@@ -314,7 +315,7 @@ def main():
     for e in tr:
         g = groups.setdefault((e[0], e[3], e[1]), {"req": e[0], "now": e[1], "pos": [], "neg": []})
         g["dir"] = e[7] if e[5] else g.get("dir")
-        (g["pos"] if e[5] else g["neg"]).append((e[4], e[6], e[7]))
+        (g["pos"] if e[5] else g["neg"]).append((e[4], e[6], e[7], float(e[5])))
     groups = [g for g in groups.values() if g["pos"]]
     pool = [e[4] for e in tr if e[6] == "random"]
     n_eden = len(groups)
@@ -322,16 +323,22 @@ def main():
         for line in open(path):
             d = json.loads(line)
             item = lambda x: {"title": str(x.get("title", "")), "text": str(x.get("text", ""))}
-            negs = [(item(d["lookalike"]), "decoy", None), (item(d["related"]), "cross", None)]
-            negs += [(it, "random", None) for it in random.sample(pool, 4)]
-            groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000), "pos": [(item(d["fact"]), "planted", None)],
-                           "neg": negs})
+            if os.environ.get("FILTER") == "1" and "p_fact" in d and not (d["p_fact"] > 0.5 > d["p_lookalike"]):
+                continue  # the teacher contradicts the writer: drop the line
+            soft = os.environ.get("SOFT") == "1" and "p_fact" in d
+            negs = [(item(d["lookalike"]), "decoy", None, d["p_lookalike"] if soft else 0.0),
+                    (item(d["related"]), "cross", None, d["p_related"] if soft else 0.0)]
+            if soft and "cross" in d:
+                negs.append((item(d["cross"]), "cross", None, d["p_cross"]))
+            negs += [(it, "random", None, 0.0) for it in random.sample(pool, 4)]
+            groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000),
+                           "pos": [(item(d["fact"]), "planted", None, d["p_fact"] if soft else 1.0)], "neg": negs})
     print(f"train {len(groups)} groups ({n_eden} from Eden worlds, {len(groups) - n_eden} generated), "
           f"{len({e[2] for e in tr})} Eden templates; test {len(te)} pairs", flush=True)
     t0 = time.time()
     for g in groups:
-        g["pos"] = [encode(g["req"], it, g["now"], dx) for it, _, dx in g["pos"]]
-        g["neg"] = [(encode(g["req"], it, g["now"], dx), k) for it, k, dx in g["neg"]]
+        g["pos"] = [(encode(g["req"], it, g["now"], dx), y) for it, _, dx, y in g["pos"]]
+        g["neg"] = [(encode(g["req"], it, g["now"], dx), k, y) for it, k, dx, y in g["neg"]]
     print(f"encoded in {time.time() - t0:.0f}s", flush=True)
 
     model = Linker().to(DEVICE)
@@ -355,8 +362,9 @@ def main():
             soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross")]
             negs = random.sample(hard, min(len(hard), 3))
             negs += random.sample(soft, min(len(soft), PER - 1 - len(negs)))
-            enc += [random.choice(g["pos"])] + [x[0] for x in negs]
-            y += [1.0] + [0.0] * len(negs)
+            p = random.choice(g["pos"])
+            enc += [p[0]] + [x[0] for x in negs]
+            y += [p[1]] + [x[2] for x in negs]
             gi += [j] * (1 + len(negs))
         logits = model(*batchify(enc))
         yt = torch.tensor(y, device=DEVICE)
@@ -369,7 +377,7 @@ def main():
                 m = git == j
                 lj, yj = logits[m], yt[m]
                 if len(lj) > 1:
-                    lw.append(torch.logsumexp(lj, 0) - lj[yj.argmax()])
+                    lw.append(torch.logsumexp(lj, 0) - lj[0])  # the group's positive comes first
             loss = loss + LW * torch.stack(lw).mean()
         opt.zero_grad()
         loss.backward()
