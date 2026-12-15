@@ -27,6 +27,25 @@ class FakeEmbedder implements Embedder {
 }
 
 describe("SemanticIndex", () => {
+  test("the embedder's query instruction is read before a search query, never before an item (D2365)", async () => {
+    const seen: string[] = [];
+    const embedder: Embedder = {
+      id: "prefixed",
+      queryPrefix: "Represent: ",
+      async embed(texts: string[]) {
+        seen.push(...texts);
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const index = new SemanticIndex(embedder, { batchSize: 4 });
+    const live = [item("a", "alpha"), item("b", "beta")];
+    index.prepare(scope, live);
+    await index.idle(scope);
+    await index.search(scope, "what about alpha?", live, 2);
+    expect(seen).toContain("Represent: what about alpha?");
+    expect(seen.filter((t) => t.startsWith("Represent: "))).toHaveLength(1);
+  });
+
   test("negative user and item caps normalize to zero instead of hanging eviction", async () => {
     const index = new SemanticIndex(uniformEmbedder(), { maxUsers: -1, maxItemsPerUser: -1 });
     index.prepare(scope, [item("x", "x")]);

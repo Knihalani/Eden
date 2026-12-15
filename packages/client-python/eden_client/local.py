@@ -77,6 +77,11 @@ _MODEL_ENV = (
     # Operator observability: a boolean gate, never a credential — the daemon's asynchronous lanes are
     # invisible without it, and a trace the operator asked for on the spawning shell must reach the daemon.
     "EDEN_TRACE",
+    # The in-process encoder (D2364, D2365): a model directory, the runtime's module path and the encoder's
+    # query instruction — model configuration, never credentials.
+    "EDEN_EMBED_ONNX",
+    "EDEN_ORT_MODULE",
+    "EDEN_EMBED_QUERY_PREFIX",
 )
 
 

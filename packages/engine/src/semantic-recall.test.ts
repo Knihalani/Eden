@@ -56,8 +56,9 @@ function semanticPartner(
     ...(dumps ? { onCandidates: (dump: CandidateDump) => dumps.push(dump) } : {}),
     ...(o.now ? { now: o.now } : {}),
     ...(o.checker ? { checker: o.checker } : {}),
-    // The band's cosine admission is this suite's subject: fusion (D2364, the default) reads ranks instead.
-    config: { semanticRecall: true, denseFusion: 0, ...o.config },
+    // The band's cosine admission is this suite's subject: fusion (D2364, the default) reads ranks instead. Its
+    // embedders key on the content-word bag's lowercased words, which the raw question (D2365) does not spell.
+    config: { semanticRecall: true, denseFusion: 0, denseRaw: false, ...o.config },
   });
 }
 

@@ -1601,7 +1601,8 @@ export abstract class PartnerDelivery extends PartnerCore {
     const semantic = this.deps.semantic;
     if (!this.config.semanticRecall || !semantic) return undefined;
     const expanded = aliasExpand(this.deps.cache.aliasTable(s.scope), cue.entities);
-    const query = `${cue.text} ${expanded.join(" ")}`;
+    // `denseRaw` (D2365): an encoder reads the question as asked; the content-word bag is the lexical index's form.
+    const query = `${this.config.denseRaw ? cue.raw : cue.text} ${expanded.join(" ")}`;
     // Dense recall is additive: an endpoint or a cold backfill must never spend the ask's deadline before the
     // lexical answer can rank. The search continues behind the timeout and warms later turns.
     // Fact statements ride the same deadline in the same wait, never serially past it (`memorySeats`):

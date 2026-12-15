@@ -459,7 +459,10 @@ export class SemanticIndex {
     let vectors: Promise<number[][]>;
     try {
       vectors = this.embedder.embed(
-        [query.slice(0, this.itemChars), ...inline.map((item) => textOf(item, this.itemChars))],
+        [
+          (this.embedder.queryPrefix ?? "") + query.slice(0, this.itemChars),
+          ...inline.map((item) => textOf(item, this.itemChars)),
+        ],
         signal,
       );
     } catch {

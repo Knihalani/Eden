@@ -201,14 +201,18 @@ function embedderOf(options: {
   embed?: { baseUrl: string; model: string };
   staticEmbed?: string;
 }): Embedder | undefined {
+  // `EDEN_EMBED_QUERY_PREFIX` (D2365): the encoder's query instruction, as eden-local reads it.
+  const queryPrefix = process.env.EDEN_EMBED_QUERY_PREFIX;
+  const prefix = queryPrefix ? { queryPrefix } : {};
   // `onnx:DIR` loads ONNX Runtime from `EDEN_ORT_MODULE` when set (the lab installs it outside the repo).
   if (options.staticEmbed?.startsWith("onnx:"))
     return new OnnxEmbedder({
       dir: options.staticEmbed.slice("onnx:".length),
       ...(process.env.EDEN_ORT_MODULE ? { runtime: process.env.EDEN_ORT_MODULE } : {}),
+      ...prefix,
     });
   if (options.staticEmbed) return new StaticEmbedder({ dir: options.staticEmbed.replace(/^static:/, "") });
-  return options.embed ? new LocalEmbedder(options.embed) : undefined;
+  return options.embed ? new LocalEmbedder({ ...options.embed, ...prefix }) : undefined;
 }
 
 /** The dense lane over that embedder, holding `denseWindow` items per user when set. */

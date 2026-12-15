@@ -6,6 +6,11 @@
  */
 export interface Embedder {
   readonly id: string;
+  /**
+   * Prepended to a search query before it is embedded, never to an item (D2365): retrieval encoders trained with an
+   * instruction (bge's "Represent this sentence for searching relevant passages: ") read queries through it.
+   */
+  readonly queryPrefix?: string;
   embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
 }
 
@@ -18,16 +23,20 @@ export interface LocalEmbedderOptions {
   apiKey?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
+  /** The model's query instruction, if it was trained with one (`Embedder.queryPrefix`). */
+  queryPrefix?: string;
 }
 
 export const LOCAL_EMBED_TIMEOUT_MS = 60_000;
 
 export class LocalEmbedder implements Embedder {
   readonly id: string;
+  readonly queryPrefix?: string;
   private readonly url: string;
 
   constructor(private readonly options: LocalEmbedderOptions) {
     this.id = options.model;
+    if (options.queryPrefix) this.queryPrefix = options.queryPrefix;
     const u = new URL(options.baseUrl);
     u.pathname = u.pathname.replace(/\/+$/, "") + "/embeddings";
     this.url = u.toString();

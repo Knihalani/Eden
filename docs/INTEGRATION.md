@@ -1031,7 +1031,9 @@ the poll, the slow-path queue, vocabulary release). Run it as shipped:
   the same sanitisation rules as other model calls; unset, retrieval remains lexical. Or run the encoder in
   process, with no endpoint: `EDEN_EMBED_ONNX` names a directory holding a BERT-family sentence encoder's ONNX
   export and its `tokenizer.json` (bge-small-en-v1.5 is what D2364 measured), and the host installs
-  `onnxruntime-node` (or names its module in `EDEN_ORT_MODULE`). The two are exclusive: set one.
+  `onnxruntime-node` (or names its module in `EDEN_ORT_MODULE`). The two are exclusive: set one. An encoder
+  trained with a query instruction reads it from `EDEN_EMBED_QUERY_PREFIX` (bge's is `Represent this sentence for
+  searching relevant passages: `); it is put before the question only, never before an item (D2365).
 - **Without a key**, the same default runs its no-model path: nothing to change. The push's candidates make no model
   call and run there too (D276): a request that acts or opens like an instruction gets up to five items to check, at $0.
 - Pass the client's default wait (3,000 ms on a sent user message, `DEFAULT_WAIT_MS`); see the waitMs section above.

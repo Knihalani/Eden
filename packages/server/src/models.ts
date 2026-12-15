@@ -147,6 +147,7 @@ export function modelRolesFromEnv(
           // A separate embedding origin gets only its own credential. Falling back to the chat key is exact-URL-only.
           apiKey: env.EDEN_EMBED_API_KEY ?? (embedBase === baseUrl ? fallbackKey : undefined),
           timeoutMs: modelTimeout(env.EDEN_EMBED_TIMEOUT_MS ?? env.EDEN_MODEL_TIMEOUT_MS),
+          ...(env.EDEN_EMBED_QUERY_PREFIX ? { queryPrefix: env.EDEN_EMBED_QUERY_PREFIX } : {}),
         })
       : null);
   if (env.EDEN_EMBED_BASE_URL !== undefined && env.EDEN_EMBED_BASE_URL !== "")
@@ -250,7 +251,11 @@ function onnxEmbedderOf(env: Record<string, string | undefined>): Embedder | nul
   const dir = env.EDEN_EMBED_ONNX;
   if (!dir) return null;
   if (env.EDEN_EMBED_MODEL) throw new Error("set EDEN_EMBED_ONNX or EDEN_EMBED_MODEL, not both");
-  return new OnnxEmbedder({ dir, ...(env.EDEN_ORT_MODULE ? { runtime: env.EDEN_ORT_MODULE } : {}) });
+  return new OnnxEmbedder({
+    dir,
+    ...(env.EDEN_ORT_MODULE ? { runtime: env.EDEN_ORT_MODULE } : {}),
+    ...(env.EDEN_EMBED_QUERY_PREFIX ? { queryPrefix: env.EDEN_EMBED_QUERY_PREFIX } : {}),
+  });
 }
 
 /**

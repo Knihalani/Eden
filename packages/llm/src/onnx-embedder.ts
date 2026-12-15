@@ -39,6 +39,8 @@ export interface OnnxEmbedderOptions {
   threads?: number;
   /** The module to load ONNX Runtime from. Default `onnxruntime-node`. */
   runtime?: string;
+  /** The model's query instruction, if it was trained with one (`Embedder.queryPrefix`). */
+  queryPrefix?: string;
 }
 
 const CLS = "[CLS]";
@@ -46,6 +48,7 @@ const SEP = "[SEP]";
 
 export class OnnxEmbedder implements Embedder {
   readonly id: string;
+  readonly queryPrefix?: string;
   private readonly tokenizer: WordPiece;
   private readonly cls: number;
   private readonly sep: number;
@@ -74,6 +77,7 @@ export class OnnxEmbedder implements Embedder {
     this.pooling = options.pooling ?? "cls";
     this.batchSize = options.batchSize ?? 16;
     this.id = `onnx:${options.dir.replace(/\/+$/, "").split("/").pop()}`;
+    if (options.queryPrefix) this.queryPrefix = options.queryPrefix;
   }
 
   private open(): Promise<{ ort: Ort; session: OrtSession }> {

@@ -877,6 +877,11 @@ export interface EngineConfig {
    */
   denseFusion: number;
   /**
+   * The dense lane embeds the question as asked, not its content-word bag (D2365): an encoder reads sentences, and
+   * with the encoder's query instruction it cited more on blind questions. Off: the lexical index's word bag.
+   */
+  denseRaw: boolean;
+  /**
    * The ask's entity discipline (D2216): where no model judgment reads the pool, the candidates holding the
    * request's entity lead it in their order, ahead of every other candidate. Off in the default since D2360: on
    * blind questions a capitalised place or common word ("Texas", "Lisa") is the entity, and its class led
@@ -1415,6 +1420,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   askLexBlend: 0.5,
   dayYearFloor: false,
   denseFusion: 60,
+  denseRaw: true,
   entityLead: false,
   staleSibling: false,
   groundedLead: false,
