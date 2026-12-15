@@ -16,7 +16,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
 | A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | see below |
-| G | Does the agent's planned action name the hidden fact better than the request? | see below |
+| G | Do model-written queries (the planned action, "what could go wrong") find facts the request cannot? | They lift the ceiling: request-only retrieval plateaus at 59% of planted facts even 50 deep, separate model queries reach 77%. At equal candidate count they tie (59% vs 58%), and decoys surface as often as facts, so a cheap judge is what makes the extra depth usable |
 
 ## C. Window economics on real agent sessions
 
@@ -228,7 +228,49 @@ The sliding window keeps 0–10% of each.
 
 ## G. Action triggers on Eden's hidden-context suites
 
-(pending)
+**Data.** Eden's hidden-context suites (packages/sim, written blind: heldout 1–4 and dev20a, seed 1). There are 97
+tasks. Each is a request to act whose right answer depends on one planted item the request never names, in a world
+of about 1,500 items (mail, chat, calendar, docs, CRM). Each task has a control world that plants a look-alike
+decoy, which does *not* change the action.
+
+**Method.** The same retriever runs every query: BM25 + bge-small fused by rank, top 50 re-scored by a
+cross-encoder. Queries:
+
+- **request:** the user's words.
+- **action:** request + the tool calls a 1.5B local model says it would make.
+- **risks:** request + up to 5 searches the same model writes for "what could make this go wrong".
+- **both:** request, action and each risk line as separate queries; the best rank wins (7 queries per task).
+
+| Query | Planted fact: hit@5 / @10 / @35 / @50 | Decoy (control): hit@5 / @10 |
+|---|---|---|
+| request | 46.4% / 50.5% / 57.7% / 58.8% | 49.5% / 53.6% |
+| action (concatenated) | 42.3% / 46.4% / – / – | 40.2% / 45.4% |
+| risks (concatenated) | 45.4% / 53.6% / – / – | 38.1% / 48.5% |
+| both (7 queries, best rank) | 58.8% / 66.0% / 75.3% / 77.3% | 54.6% / 64.9% |
+
+**Reading.**
+- *Concatenating* the model's guess onto the request hurts: the planted item's words get diluted.
+- *Separate* queries help, but at equal candidate count they tie. Seven top-5 lists (≤35 candidates) find 58.8%;
+  the request's own top 35 finds 57.7%.
+- The real change is the **ceiling**. The request's ranking plateaus at 59% even at depth 50: 41% of planted facts
+  are unreachable from the request's words (lesson 2). The model's queries lift that ceiling to 77%.
+- Every query surfaces the control world's decoy about as often as the planted fact. Relevance cannot tell "about
+  this" from "changes this": that distinction is the judge's (§7). The judge's cost per candidate therefore
+  decides how deep Eden can read.
+
+What this means for the hooks is in M: at `pre_tool_call` Eden sees the agent's *real* call, not a guess.
+
+## Not run here, and why
+
+Two mechanisms were left for phase 5 (local mode) instead of being run here. Both need the agent's own model
+running behind Eden, so they say nothing about the API-model agents most users run behind hooks or the proxy.
+
+- **J. Hidden-state probe** ("does the model need context it lacks?", read from its activations): published probes
+  reach AUROC 0.85–0.97 at 8B, with weak evidence below 3B. A 1.5B CPU model is the wrong place to measure it.
+  Where the agent's model is an API model, the nearest equivalent is Eden's own model scoring the request (PoC I).
+- **K. Precompiled KV blocks for supplier text** (CacheBlend/APE-style non-prefix reuse): llama.cpp only reuses
+  KV by prefix, so a fair test needs vLLM/LMCache on a GPU. PoC D already measures the prefix reuse local mode
+  would ship first.
 
 ## Data and licences
 
