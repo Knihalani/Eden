@@ -25,7 +25,9 @@ Test: the five suites of PoCs M, O, P, Q (heldout, heldout2-4, dev20a): AUROC pl
 and the planted fact's rank among all ~1,500 items of its world.
 
 Usage: python spec_link.py TRAIN_DUMP.jsonl TEST_DUMP.jsonl OUT.json
-Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|cuda), RANKALL (1)
+Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|cuda), RANKALL (1), LR (5e-4),
+     LISTWISE (1.0: weight of the loss that makes each positive outscore its own negatives), GEN (spec_gen.py
+     outputs, comma-separated, added to the training groups)
 """
 
 import json
@@ -247,26 +249,63 @@ def main():
     tr = [e for e in examples(train_w, n_random=6) if e[2] not in test_templates]
     random.seed(5)
     te = examples(test_w, n_random=2)
-    print(f"train {len(tr)} pairs ({sum(e[5] for e in tr)} positive) from "
-          f"{len({e[2] for e in tr})} templates; test {len(te)} pairs", flush=True)
+    # Groups: one request, its positive, its negatives (hard first). Eden's worlds, then generated triples (GEN).
+    groups = {}
+    for e in tr:
+        g = groups.setdefault((e[0], e[3], e[1]), {"req": e[0], "now": e[1], "pos": [], "neg": []})
+        (g["pos"] if e[5] else g["neg"]).append((e[4], e[6]))
+    groups = [g for g in groups.values() if g["pos"]]
+    pool = [e[4] for e in tr if e[6] == "random"]
+    n_eden = len(groups)
+    for path in [p for p in os.environ.get("GEN", "").split(",") if p]:
+        for line in open(path):
+            d = json.loads(line)
+            item = lambda x: {"title": str(x.get("title", "")), "text": str(x.get("text", ""))}
+            negs = [(item(d["lookalike"]), "decoy"), (item(d["related"]), "cross")]
+            negs += [(it, "random") for it in random.sample(pool, 4)]
+            groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000), "pos": [(item(d["fact"]), "planted")],
+                           "neg": negs})
+    print(f"train {len(groups)} groups ({n_eden} from Eden worlds, {len(groups) - n_eden} generated), "
+          f"{len({e[2] for e in tr})} Eden templates; test {len(te)} pairs", flush=True)
     t0 = time.time()
-    enc_tr = [(encode(e[0], e[4], e[1]), e[5]) for e in tr]
+    for g in groups:
+        g["pos"] = [encode(g["req"], it, g["now"]) for it, _ in g["pos"]]
+        g["neg"] = [(encode(g["req"], it, g["now"]), k) for it, k in g["neg"]]
     print(f"encoded in {time.time() - t0:.0f}s", flush=True)
 
     model = Linker().to(DEVICE)
     nparam = sum(p.numel() for p in model.parameters())
     print(f"params {nparam / 1e6:.1f}M ({BUCKETS * DIM / 1e6:.1f}M of them the hash table)", flush=True)
-    opt = torch.optim.AdamW(model.parameters(), lr=5e-4, weight_decay=0.01)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=5e-4, total_steps=STEPS, pct_start=0.06)
-    pos = [x for x in enc_tr if x[1] == 1]
-    neg = [x for x in enc_tr if x[1] == 0]
+    LR = float(os.environ.get("LR", "5e-4"))
+    LW = float(os.environ.get("LISTWISE", "1.0"))
+    PER = 6  # pairs per group: the positive and up to 5 negatives, the hard ones always in
+    opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=LR, total_steps=STEPS, pct_start=0.06)
     model.train()
     t0 = time.time()
     for step in range(STEPS):
-        b = random.sample(pos, BATCH // 4) + random.sample(neg, BATCH - BATCH // 4)
-        flat, off, seg, mask = batchify([x[0] for x in b])
-        y = torch.tensor([x[1] for x in b], dtype=torch.float, device=DEVICE)
-        loss = F.binary_cross_entropy_with_logits(model(flat, off, seg, mask), y)
+        enc, y, gi = [], [], []
+        for j, g in enumerate(random.sample(groups, max(1, BATCH // PER))):
+            hard = [x for x in g["neg"] if x[1] in ("decoy", "cross")]
+            soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross")]
+            negs = random.sample(hard, min(len(hard), 3))
+            negs += random.sample(soft, min(len(soft), PER - 1 - len(negs)))
+            enc += [random.choice(g["pos"])] + [x[0] for x in negs]
+            y += [1.0] + [0.0] * len(negs)
+            gi += [j] * (1 + len(negs))
+        logits = model(*batchify(enc))
+        yt = torch.tensor(y, device=DEVICE)
+        loss = F.binary_cross_entropy_with_logits(logits, yt)
+        if LW > 0:
+            # Listwise: within each group the positive must outscore every one of its own negatives.
+            git = torch.tensor(gi, device=DEVICE)
+            lw = []
+            for j in range(int(git.max()) + 1):
+                m = git == j
+                lj, yj = logits[m], yt[m]
+                if len(lj) > 1:
+                    lw.append(torch.logsumexp(lj, 0) - lj[yj.argmax()])
+            loss = loss + LW * torch.stack(lw).mean()
         opt.zero_grad()
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
