@@ -68,6 +68,7 @@ import {
   userCacheKey,
 } from "./partner-verdict";
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus } from "./partner-verdict";
+import { ENCODER_READ } from "./partner-verdict";
 
 /** The scan items whose counterparties can actually reach the 24-name roster: each name's first occurrence. */
 function rosterContributors(
@@ -307,6 +308,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // question's own exactly as the first pass's was: the session's last request is this one, its terms already
     // hold the frame, and the entity words exclude themselves — carrying it again yields the same text.
     if (internal.push === true) this.carry(s, cue);
+    if (this.config.askRerank > 0 && this.deps.crossEncoder && internal.push !== true) ENCODER_READ.add(cue);
     // A name typed lowercase is the user's entity exactly as the capitalised one is (D2242): the extraction reads
     // capitalised runs, so measured on the real corpus "what did cloudflare charge me in october?" — the natural
     // typing — extracted no entity at all, and the windowed spend lane seated the whole window's cross-vendor

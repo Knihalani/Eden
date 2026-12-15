@@ -97,3 +97,30 @@ describe("askRerankDense (D2366)", () => {
     expect(await cited(encoder())).toBe(3);
   });
 });
+
+describe("the encoder-read ask keeps a name's look-alike title (D2367)", () => {
+  const amendment = mk(
+    "simon",
+    "Simon DASH Amendment",
+    "The amendment to the Simon Property Group buyout increases the value of the transaction by $620,000.",
+  );
+  const ask = (crossEncoder?: CrossEncoder) => {
+    const cache = new ItemCache();
+    cache.put(scope, [amendment], Date.now());
+    return corePartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      cache,
+      ...(crossEncoder ? { crossEncoder } : {}),
+      config: { askRerank: 20 },
+    }).ask({ ...scope, question: "By how much did the Simon Property Group amendment change the transaction?" });
+  };
+  const reads: CrossEncoder = { id: "fake-ce", score: async (_q, passages) => passages.map(() => 1) };
+
+  test("with a cross-encoder the title's 'Simon DASH' is read, not dropped as another Simon", async () => {
+    expect((await ask(reads)).citations.map((c) => c.itemId)).toEqual(["mail:simon"]);
+  });
+
+  test("with none, the name check still drops it", async () => {
+    expect((await ask()).citations).toEqual([]);
+  });
+});

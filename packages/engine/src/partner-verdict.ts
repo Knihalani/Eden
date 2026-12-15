@@ -437,6 +437,12 @@ export interface CueNames {
  */
 export const CUE_NAMES = new WeakMap<Cue, CueNames>();
 
+/**
+ * Cues of explicit asks whose pool a cross-encoder reorders (`askRerank`, D2367): the model reads each candidate
+ * beside the question, so `contradicts` leaves the surface name check to it rather than drop the item unread.
+ */
+export const ENCODER_READ = new WeakSet<Cue>();
+
 export const NO_NAMES: CueNames = { names: [], words: [] };
 
 export function cueNames(cue: Cue): CueNames {
@@ -2525,16 +2531,19 @@ export abstract class PartnerVerdict extends PartnerCheck {
       entry.seconds.add(nameWord(w[1]!));
       pairs.set(key, entry);
     }
-    for (const { first, seconds } of pairs.values()) {
-      const esc = escapeRegExp(first);
-      const other = new RegExp(`\\b${esc}\\s+(\\p{Lu}[\\p{L}'’-]+)`, "u").exec(x.item.title);
-      if (other === null) continue;
-      // The name pair reads letters alone: a file item's title carries its extension ("Lunch with Priya
-      // Raman.md"), and the dot once read into the surname — "raman.md" never matches the request's "raman",
-      // so the very event the request acts on was judged its own look-alike and dropped.
-      const second = nameWord(other[1]!);
-      if (!seconds.has(second)) return true;
-    }
+    // An ask the encoder reads (`ENCODER_READ`, D2367) keeps a title naming another second word: on blind questions
+    // the check read "Simon DASH Amendment" as a look-alike of "Simon Property Group" and dropped the answer unread.
+    if (!ENCODER_READ.has(cue))
+      for (const { first, seconds } of pairs.values()) {
+        const esc = escapeRegExp(first);
+        const other = new RegExp(`\\b${esc}\\s+(\\p{Lu}[\\p{L}'’-]+)`, "u").exec(x.item.title);
+        if (other === null) continue;
+        // The name pair reads letters alone: a file item's title carries its extension ("Lunch with Priya
+        // Raman.md"), and the dot once read into the surname — "raman.md" never matches the request's "raman",
+        // so the very event the request acts on was judged its own look-alike and dropped.
+        const second = nameWord(other[1]!);
+        if (!seconds.has(second)) return true;
+      }
     // A thing a forwarded document declares a named party's, when the request claims that thing for the
     // user (D2060): "Fwd: Sam Okoro's flight to Lisbon" is not the booking "move my flight" acts on. The
     // forward mark is what makes the owner a third party — "Kai Nihalani's appointment" on the user's own
