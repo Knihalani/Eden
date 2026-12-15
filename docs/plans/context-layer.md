@@ -253,6 +253,35 @@ about 1.6 s on a laptop CPU, far less on a GPU).
 The wait is bounded and fails open: if nothing passes the gate within the agent's wait budget, the request goes
 upstream untouched and a late result is queued for the next call (today's `pending`).
 
+## What each integration actually gives Eden
+
+The pipeline above is the full design. Eden runs on surfaces with different powers (INTEGRATION.md), and every
+mechanism has to work through what the surface really exposes. The agent's model is usually an API model, so Eden
+sees text only: no logits, no hidden state, no KV. Eden's own model roles call `EDEN_MODEL_BASE_URL`, which may be
+local; an agent whose model is local can share that endpoint.
+
+| Mechanism | Proxy (`eden-local proxy`, base URL) and framework hooks (LangChain middleware, OpenAI Agents input filter, `withEden`) | Host hooks: Hermes (`pre_llm_call`, `pre_tool_call`, `post_tool_call`/`transform_tool_result`), Claude Code / Qwen / Gemini / Cursor (UserPromptSubmit, Pre/PostToolUse), Pi, OpenClaw, gptme, opencode | MCP only | Local runtime fronted by Eden |
+|---|---|---|---|---|
+| Request trigger, packet before the model call | yes, every model call | `pre_llm_call` / UserPromptSubmit, once per user turn, 3 s wait | no (the agent must ask) | yes |
+| Action trigger | sees the tool call in the answer; checks before forwarding the result call | `pre_tool_call` / PreToolUse on acting tools: block, the finding becomes the result | no | yes |
+| Mid-turn delivery (change, prefetch, late results) | next model call's tail | appended to the next tool result (`transform_tool_result`, PostToolUse) | no | next call, or mid-generation |
+| Plan trigger (the agent's own answer text) | yes | only where the host exposes it (Claude Code transcript path); otherwise from tool calls | no | yes |
+| Admission control (extract/stub at entry, PoC C's main lever) | yes | yes where the host lets a hook replace a tool result (`transform_tool_result`, `updatedToolOutput`) | no | yes |
+| Batched masking of older history, cache epochs | yes | no: the host owns history; Eden keeps its own additions small and sends each once (D385) | no | yes |
+| Transient injection (gone after one call) | yes (mid-conversation system message, `clear_at`) | no: hosts keep injected context in history, so a packet is permanent and must earn its tokens | no | yes |
+| Draft-as-query (PoC I) | Eden's own model drafts; or the agent's previous answer is the draft | Eden's own model drafts inside the 3 s wait, or late via the queue | no | the agent's own draft, with logprobs |
+| Uncertainty trigger, KV reuse, mid-generation injection | no (API model) | no | no | yes (PoC B, D) |
+
+Three consequences shape the build order:
+
+1. **The hook pair is the product for most users.** `pre_llm_call` + `pre_tool_call` with a queue drained through
+   tool results covers every host. PoC M replays the hidden-context suites through exactly that contract.
+2. **Hooks cannot rewrite history**, so on hosts the efficiency comes from admission control at the tool-result
+   hook and from small, once-only packets; full window management (masking, epochs, transient injection) is the
+   proxy and framework path. Both share one compiler; the surface decides which operations are legal.
+3. **Uncertainty and KV mechanisms are local-mode only.** They are not on the critical path for API agents and
+   ship last (phase 5).
+
 ## Asks
 
 `ask_context` is an explicit need. It runs the same gather and arbitrate stages, renders its answer as the tool's
@@ -349,9 +378,9 @@ Each phase ends with a measurement that decides whether the next one starts.
 
 | Phase | Builds | Gate (measured, not asserted) |
 |---|---|---|
-| 1 Window | IR, cache planner, admission extract, epoch eviction, page faults, in the proxy and one framework hook | replayed real trajectories: ≥ the cache-only baseline's price at ≥25% fewer tokens, page faults < 1% of calls; one live agent benchmark with no solve-rate loss (needs approved paid calls) |
+| 1 Window | IR, cache planner, admission extract, epoch eviction, page faults, in the proxy and one framework hook; admission extract at the tool-result hook (`transform_tool_result`, `updatedToolOutput`) for host-hook agents | replayed real trajectories: ≥ the cache-only baseline's price at ≥25% fewer tokens, page faults < 1% of calls; one live agent benchmark with no solve-rate loss (needs approved paid calls) |
 | 2 Suppliers | supplier interface, MCP + 3 memory adapters, arbitration | evidence-in-window and conflict resolution on LongMemEval/BEAM/MemoryAgentBench beat single-store retrieval |
-| 3 Triggers | action and plan triggers, prefetch, budgets and backoff | Eden's hidden-context suites and ProactBench timing: more hidden facts delivered at no more false fires than today |
+| 3 Triggers | action and plan triggers, prefetch, budgets and backoff, through the hook pair (`pre_llm_call` + `pre_tool_call`, queue drained into tool results) and the proxy | Eden's hidden-context suites and ProactBench timing: more hidden facts delivered at no more false fires than today |
 | 4 Config | guarantees, dials, profiles, plugins, inspector, replay, plain language | a configuration-following suite: stated preferences change behaviour as asked, task success holds |
 | 5 Local | local runtime mode, uncertainty triggers, mid-generation injection, KV slots | on-device agent benchmark with a ≤8B model: success up, latency within budget |
 | 6 Bus | the context bus across agents | two-agent scenarios where the second needs the first's session context |
