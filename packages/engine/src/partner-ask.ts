@@ -1143,10 +1143,7 @@ ${told}`
    */
   private async reranked(cue: Cue, order: Scored[], stale: (x: Scored) => boolean): Promise<Scored[]> {
     const head = order.slice(0, this.config.askRerank);
-    const passages = head.map((x) => {
-      const from = this.config.askRerankFrom ? (x.item.meta?.from ?? "") : "";
-      return `${x.item.title ?? ""}\n${from ? `From: ${from}\n` : ""}${x.item.text ?? ""}`.slice(0, 2_000);
-    });
+    const passages = head.map((x) => `${x.item.title ?? ""}\n${x.item.text ?? ""}`.slice(0, 2_000));
     const scores = await within(
       this.deps.crossEncoder!.score(cue.raw, passages).catch(() => null),
       this.config.semanticTimeoutMs,

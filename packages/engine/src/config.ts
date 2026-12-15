@@ -891,8 +891,6 @@ export interface EngineConfig {
   askRerank: number;
   /** With `askRerank` and a cross-encoder: the dense hits an explicit ask's pool seats, past `semanticCandidates`. */
   askRerankDense: number;
-  /** Lab: the reranker reads the item's sender after its title. */
-  askRerankFrom: boolean;
   /**
    * The ask's entity discipline (D2216): where no model judgment reads the pool, the candidates holding the
    * request's entity lead it in their order, ahead of every other candidate. Off in the default since D2360: on
@@ -1435,7 +1433,6 @@ export const DEFAULT_CONFIG: EngineConfig = {
   denseRaw: true,
   askRerank: 40,
   askRerankDense: 24,
-  askRerankFrom: false,
   entityLead: false,
   staleSibling: false,
   groundedLead: false,

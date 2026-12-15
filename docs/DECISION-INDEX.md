@@ -143,6 +143,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2363 | 2026-12-14 | Finding: the benchmark's `list` questions measure the writer's sample, not the engine; and pseudo-relevance feedback does not bridge… | finding |
 | D2364 | 2026-12-14 | Adopted: with an embedder configured, the ask fuses its lexical and dense orders by reciprocal rank (`denseFusion` 60); the encoder can… | adopted |
 | D2365 | 2026-12-14 | Adopted: the dense lane embeds the question as asked (`denseRaw`), and an encoder's query instruction is configurable… | adopted |
+| D2366 | 2026-12-15 | Adopted: a cross-encoder reorders the explicit ask's pool (`askRerank`, `askRerankDense`, `EDEN_RERANK_ONNX`). | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
