@@ -1,0 +1,329 @@
+"""PoC R: a linker trained from scratch for one job, small enough for any device.
+
+PoC Q: no general model up to 3B tells the fact that changes an action from its look-alike (AUROC 0.67), and a 3B
+model costs ~2 s per pair on a CPU. This asks whether a model trained from nothing, for this one decision only, does
+better at a thousandth of the size.
+
+Task: score (request, item) -> P(the item changes how the request should be done).
+
+What is specialised:
+  - Input is canonicalised before the network sees it. A name that appears in both the request and the item becomes
+    the same symbol in both (@1, @2, ...); other capitalised names become @x. Dates and weekdays become their offset
+    from the request's day or from the world's "now" (#d0, #d+3, #past). Amounts become $amt. The network learns
+    structure ("the same person", "the same day"), not a lexicon of names it will never see again.
+  - Tokens are hashed words plus hashed character trigrams (fastText-style): no vocabulary, any language, any name.
+  - A small transformer cross-encoder over the pair, with a type embedding for request vs item.
+
+Training data: Eden's own hidden-context worlds, every suite except the five test suites (hidden-funnel --corpus-dump):
+  positive        - (request, its planted item) in the hidden variant
+  hard negative   - (request, the control variant's look-alike in the same slot)
+  cross negative  - (request, another task's planted item in the same world): a real constraint, about something else
+  easy negative   - (request, random items of the world)
+Templates are split by name: no test template is ever trained on.
+
+Test: the five suites of PoCs M, O, P, Q (heldout, heldout2-4, dev20a): AUROC planted vs decoy and vs random, as PoC Q,
+and the planted fact's rank among all ~1,500 items of its world.
+
+Usage: python spec_link.py TRAIN_DUMP.jsonl TEST_DUMP.jsonl OUT.json
+Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|cuda), RANKALL (1)
+"""
+
+import json
+import os
+import random
+import re
+import sys
+import time
+import zlib
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+TRAIN, TEST, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+DIM = int(os.environ.get("DIM", "192"))
+LAYERS = int(os.environ.get("LAYERS", "4"))
+STEPS = int(os.environ.get("STEPS", "6000"))
+BATCH = int(os.environ.get("BATCH", "64"))
+MAXLEN = int(os.environ.get("MAXLEN", "192"))
+DEVICE = os.environ.get("DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
+BUCKETS = 1 << 16
+TEST_SUITES = {"heldout", "heldout2", "heldout3", "heldout4", "dev20a"}
+random.seed(7)
+torch.manual_seed(7)
+
+# ---------------------------------------------------------------- canonicalisation
+
+MONTHS = {m: i + 1 for i, m in enumerate(
+    "january february march april may june july august september october november december".split())}
+for k, v in list(MONTHS.items()):
+    MONTHS[k[:3]] = v
+WEEKDAYS = {d: i for i, d in enumerate("monday tuesday wednesday thursday friday saturday sunday".split())}
+STOP_CAPS = set("""I The A An And But Or If So To For From On In At By Of With Hi Hey Dear Thanks Thank Can Could
+Would Please Let Is It This That We You He She They My Our Your Re Fwd Subject Date Cc Bcc Best Regards Cheers Just
+Also Quick Sure Yes No Ok Okay Happy Today Tomorrow Next Last Mon Tue Wed Thu Fri Sat Sun Monday Tuesday Wednesday
+Thursday Friday Saturday Sunday January February March April May June July August September October November
+December Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec Keep Book Send Email Pay Make Set Add Order Buy Schedule
+Reply Ask Tell Get Put Move Cancel Share Sign""".split())
+NAME_RE = re.compile(r"\b[A-Z][a-zà-ÿ'’-]+(?:\s+[A-Z][a-zà-ÿ'’-]+)*")
+DATE_RE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b"
+                     r"|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b"
+                     r"|\b(\d{4})-(\d{2})-(\d{2})\b", re.I)
+WD_RE = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
+AMT_RE = re.compile(r"[£$€]\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:gbp|usd|eur|dollars|pounds|euros)\b", re.I)
+
+
+def names(text):
+    out = set()
+    for m in NAME_RE.finditer(text):
+        for part in m.group(0).split():
+            if part not in STOP_CAPS and len(part) > 2:
+                out.add(part.lower())
+    return out
+
+
+def day_of(m, now_day, year):
+    import datetime as dt
+    try:
+        if m.group(1):
+            d = dt.date(year, MONTHS[m.group(2).lower()[:3]], int(m.group(1)))
+        elif m.group(3):
+            d = dt.date(year, MONTHS[m.group(3).lower()[:3]], int(m.group(4)))
+        else:
+            d = dt.date(int(m.group(5)), int(m.group(6)), int(m.group(7)))
+    except (ValueError, KeyError):
+        return None
+    return d.toordinal()
+
+
+def canon(text, shared, now_ord, year, now_wd):
+    """Shared names -> @1.., other names -> @x, dates -> offset from now, amounts -> $amt."""
+    def date_tok(o):
+        if o is None:
+            return " #date "
+        k = o - now_ord
+        if k < 0:
+            return " #past "
+        return f" #d{min(k, 30)} " if k <= 30 else " #later "
+    text = DATE_RE.sub(lambda m: date_tok(day_of(m, now_ord, year)), text)
+    text = WD_RE.sub(lambda m: f" #wd{(WEEKDAYS[m.group(1).lower()] - now_wd) % 7} ", text)
+    text = AMT_RE.sub(" $amt ", text)
+    text = re.sub(r"\S+@\S+", lambda m: " @mail " + (" ".join(f"@{shared[p]}" for p in re.findall(r"[a-z]+", m.group(0).lower()) if p in shared)), text)
+
+    def nm(m):
+        toks = []
+        for part in m.group(0).split():
+            p = part.lower()
+            if p in shared:
+                toks.append(f"@{shared[p]}")
+            elif part in STOP_CAPS or len(part) <= 2:
+                toks.append(part)
+            else:
+                toks.append("@x")
+        return " ".join(toks)
+    return NAME_RE.sub(nm, text)
+
+
+def pair_tokens(request, item, now_ms):
+    import datetime as dt
+    now = dt.datetime.fromtimestamp(now_ms / 1000, dt.timezone.utc).date()
+    req_names = names(request)
+    body = (item["title"] + "\n" + item["text"])[:900]
+    shared = {}
+    for n in sorted(req_names & (names(body) | set(re.findall(r"[a-z]+", body.lower())))):
+        shared[n] = len(shared) + 1
+    r = canon(request, shared, now.toordinal(), now.year, now.weekday())
+    b = canon(body, shared, now.toordinal(), now.year, now.weekday())
+    return toks(r), toks(b)
+
+
+def toks(text):
+    return re.findall(r"[@#$][\w+-]+|\w+|[^\w\s]", text.lower())
+
+
+def h(s):
+    return zlib.crc32(s.encode()) % (BUCKETS - 1) + 1
+
+
+def ids(tok):
+    """A word's hash and its character trigrams' hashes (at most 6), for EmbeddingBag."""
+    if tok[0] in "@#$":
+        return [h("S" + tok)]
+    w = f"<{tok}>"
+    grams = [w[i:i + 3] for i in range(len(w) - 2)][:6]
+    return [h("W" + tok)] + [h("G" + g) for g in grams]
+
+
+def encode(request, item, now_ms):
+    r, b = pair_tokens(request, item, now_ms)
+    seq = [("[cls]", 0)] + [(t, 0) for t in r[:48]] + [("[sep]", 0)] + [(t, 1) for t in b]
+    seq = seq[:MAXLEN]
+    return [ids(t) if not t.startswith("[") else [h(t)] for t, _ in seq], [s for _, s in seq]
+
+
+# ---------------------------------------------------------------- model
+
+class Linker(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.emb = nn.EmbeddingBag(BUCKETS, DIM, mode="sum", padding_idx=0)
+        self.pos = nn.Embedding(MAXLEN, DIM)
+        self.seg = nn.Embedding(2, DIM)
+        layer = nn.TransformerEncoderLayer(DIM, 4, DIM * 4, dropout=0.1, batch_first=True, norm_first=True,
+                                           activation="gelu")
+        self.enc = nn.TransformerEncoder(layer, LAYERS)
+        self.norm = nn.LayerNorm(DIM)
+        self.head = nn.Linear(DIM, 1)
+
+    def forward(self, flat, offsets, seg, mask):
+        B, L = seg.shape
+        x = self.emb(flat, offsets).view(B, L, DIM)
+        x = x + self.pos.weight[:L][None] + self.seg(seg)
+        x = self.enc(x, src_key_padding_mask=~mask)
+        return self.head(self.norm(x[:, 0])).squeeze(-1)
+
+
+def batchify(encoded):
+    L = max(len(s) for _, s in encoded)
+    flat, offsets, segs, masks = [], [], [], []
+    for tokids, seg in encoded:
+        for i in range(L):
+            offsets.append(len(flat))
+            flat.extend(tokids[i] if i < len(tokids) else [0])
+        segs.append(seg + [0] * (L - len(seg)))
+        masks.append([True] * len(seg) + [False] * (L - len(seg)))
+    t = lambda x, dt: torch.tensor(x, dtype=dt, device=DEVICE)
+    return t(flat, torch.long), t(offsets, torch.long), t(segs, torch.long), t(masks, torch.bool)
+
+
+# ---------------------------------------------------------------- data
+
+def load(path, keep):
+    worlds = [json.loads(l) for l in open(path)]
+    return [w for w in worlds if keep(w["suite"])]
+
+
+def examples(worlds, n_random=3):
+    """(request, item, now, label, kind, template) from paired hidden/control worlds."""
+    ctrl = {(w["suite"], w["seed"]): w for w in worlds if w["variant"] == "control"}
+    out = []
+    for w in worlds:
+        if w["variant"] != "hidden":
+            continue
+        by_id = {it["id"]: it for it in w["items"]}
+        c = ctrl.get((w["suite"], w["seed"]))
+        c_by = {it["id"]: it for it in c["items"]} if c else {}
+        planted = {t["planted"] for t in w["tasks"]}
+        pool = [it for it in w["items"] if it["id"] not in planted]
+        for t in w["tasks"]:
+            if t["planted"] not in by_id:
+                continue
+            base = (t["request"], w["now"], t["template"], w["suite"])
+            out.append((*base, by_id[t["planted"]], 1, "planted"))
+            if c:
+                ct = next((x for x in c["tasks"] if x["template"] == t["template"]), None)
+                if ct and ct["planted"] in c_by:
+                    out.append((*base, c_by[ct["planted"]], 0, "decoy"))
+            for o in random.sample([x for x in w["tasks"] if x["planted"] != t["planted"] and x["planted"] in by_id],
+                                   min(2, len(w["tasks"]) - 1)):
+                out.append((*base, by_id[o["planted"]], 0, "cross"))
+            for it in random.sample(pool, n_random):
+                out.append((*base, it, 0, "random"))
+    return out
+
+
+def auroc(pos, neg):
+    pos, neg = np.array(pos), np.array(neg)
+    if not len(pos) or not len(neg):
+        return float("nan")
+    return float((pos[:, None] > neg[None, :]).mean() + 0.5 * (pos[:, None] == neg[None, :]).mean())
+
+
+def main():
+    train_w = load(TRAIN, lambda s: s not in TEST_SUITES)
+    test_w = load(TEST, lambda s: s in TEST_SUITES)
+    test_templates = {t["template"] for w in test_w for t in w["tasks"]}
+    tr = [e for e in examples(train_w, n_random=6) if e[2] not in test_templates]
+    random.seed(5)
+    te = examples(test_w, n_random=2)
+    print(f"train {len(tr)} pairs ({sum(e[5] for e in tr)} positive) from "
+          f"{len({e[2] for e in tr})} templates; test {len(te)} pairs", flush=True)
+    t0 = time.time()
+    enc_tr = [(encode(e[0], e[4], e[1]), e[5]) for e in tr]
+    print(f"encoded in {time.time() - t0:.0f}s", flush=True)
+
+    model = Linker().to(DEVICE)
+    nparam = sum(p.numel() for p in model.parameters())
+    print(f"params {nparam / 1e6:.1f}M ({BUCKETS * DIM / 1e6:.1f}M of them the hash table)", flush=True)
+    opt = torch.optim.AdamW(model.parameters(), lr=5e-4, weight_decay=0.01)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=5e-4, total_steps=STEPS, pct_start=0.06)
+    pos = [x for x in enc_tr if x[1] == 1]
+    neg = [x for x in enc_tr if x[1] == 0]
+    model.train()
+    t0 = time.time()
+    for step in range(STEPS):
+        b = random.sample(pos, BATCH // 4) + random.sample(neg, BATCH - BATCH // 4)
+        flat, off, seg, mask = batchify([x[0] for x in b])
+        y = torch.tensor([x[1] for x in b], dtype=torch.float, device=DEVICE)
+        loss = F.binary_cross_entropy_with_logits(model(flat, off, seg, mask), y)
+        opt.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        sched.step()
+        if step % 500 == 0 or step == STEPS - 1:
+            print(f"step {step} loss {loss.item():.3f} {time.time() - t0:.0f}s", flush=True)
+
+    model.eval()
+
+    @torch.no_grad()
+    def score(pairs):
+        out = []
+        for i in range(0, len(pairs), 256):
+            out.extend(torch.sigmoid(model(*batchify(pairs[i:i + 256]))).tolist())
+        return out
+
+    t0 = time.time()
+    s = score([encode(e[0], e[4], e[1]) for e in te])
+    per = (time.time() - t0) / len(te)
+    by = lambda k: [x for x, e in zip(s, te) if e[6] == k]
+    P, D, C, R = by("planted"), by("decoy"), by("cross"), by("random")
+    th = np.percentile(P, 10)
+    res = {"params": nparam, "ms_per_pair": per * 1000,
+           "auroc_decoy": auroc(P, D), "auroc_cross": auroc(P, C), "auroc_random": auroc(P, R),
+           "pass90_decoy": float(np.mean(np.array(D) >= th)), "pass90_cross": float(np.mean(np.array(C) >= th)),
+           "pass90_random": float(np.mean(np.array(R) >= th))}
+    print(json.dumps(res, indent=1), flush=True)
+    # Per-suite AUROC vs decoy
+    for su in sorted(TEST_SUITES):
+        f = lambda k: [x for x, e in zip(s, te) if e[6] == k and e[3] == su]
+        print(f"  {su:9} decoy {auroc(f('planted'), f('decoy')):.2f}  random {auroc(f('planted'), f('random')):.2f}")
+
+    if os.environ.get("RANKALL", "1") == "1":
+        ranks = []
+        t0 = time.time()
+        for w in test_w:
+            if w["variant"] != "hidden":
+                continue
+            by_id = {it["id"]: it for it in w["items"]}
+            for t in w["tasks"]:
+                if t["planted"] not in by_id:
+                    continue
+                sc = score([encode(t["request"], it, w["now"]) for it in w["items"]])
+                order = np.argsort(-np.array(sc))
+                pos_i = [i for i, it in enumerate(w["items"]) if it["id"] == t["planted"]][0]
+                ranks.append({"suite": w["suite"], "template": t["template"],
+                              "rank": int(np.where(order == pos_i)[0][0]) + 1, "n": len(w["items"])})
+        rk = np.array([r["rank"] for r in ranks])
+        res["rank"] = {f"top{k}": float(np.mean(rk <= k)) for k in (1, 3, 10, 50, 100, 200)}
+        res["rank"]["median"] = float(np.median(rk))
+        res["rank_s_per_world"] = (time.time() - t0) / max(1, len(ranks))
+        print("planted rank among all items of its world:", res["rank"], flush=True)
+        res["ranks"] = ranks
+    json.dump(res, open(OUT, "w"), indent=1)
+    torch.save(model.state_dict(), OUT + ".pt")
+
+
+if __name__ == "__main__":
+    main()
