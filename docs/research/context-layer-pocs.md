@@ -16,7 +16,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | M | Through real agent hooks (`pre_llm_call` + `pre_tool_call`), does the hidden fact reach the agent before it acts? | Retrieval puts it in the top 3 for 45% of tasks (control decoys 49%). A relevance gate cannot tell them apart: at a threshold firing on 19% of control turns it delivers 10%. The agent's real acting call is a worse query than the message (22% vs 42%). Hooks fit the time budget (0.7–1 s); a sidecar draft does not (p90 3.2 s) |
 | N | Can a small NLI model judge "does this item change the action" instead of an LLM? | No. Planted vs decoy AUROC 0.51–0.60 across item→request, request→item, item→acting call and item→premises written by Eden's model; ~90% of control turns would fire. The judge stays a real model call, which fits the hook budget |
 | O | Can request-time lookups with no model reach the facts similarity misses? | Partly. Keys built at ingest (names, aliases, dates, action classes) lift reach from 49.5% (similarity top 10) to 71% (87–93% in three of five worlds), at ~115 candidates. The rest needs meaning at ingest |
-| P | Can a small on-device model write Eden's implication cards? | Not at 1.5B: it copies the prompt's example into most cards, and 2.1% of planted facts get a card whose actions meet the request's. 3B below |
+| P | Can a small on-device model write Eden's implication cards? | Not at 1.5B: it copies the prompt's example into most cards, and 2.1% of planted facts get a card whose actions meet the request's. At 3B with a neutral example: 65% of facts carded; cards plus keys reach 79% of hidden facts (91% on English worlds) with no model on the request path. The action vocabulary must rank, not gate |
 | Q | Can a small on-device model be the judge? | It can screen, not judge. At 3B it drops unrelated items (AUROC 0.95; 10% pass at 90% recall) but cannot tell a fact from its look-alike (0.67). 0.5B and 1.5B are near chance. The decision belongs to the agent's own model |
 | I | Is a model's closed-book guess a better query than the question? | Slightly better for finding evidence (+2.8 points; preferences +11), worse for answering (47% → 39% with a 1.5B reader), and the guess's confidence cannot time injection. Not on the critical path |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
@@ -514,6 +514,18 @@ In the four English worlds, SIM + ENT + ALIAS + TIME reaches 84%.
 A cheap filter cannot find the standing-state items: the 15% of items most rule-like by embedding hold 39% of the
 planted facts, and the 50% most rule-like hold 73%.
 
+**Other languages.** dev20a's 8 requests in other languages, dense retrieval alone (planted fact in the top 10 /
+top 50):
+
+| Encoder | Top 10 | Top 50 |
+|---|---|---|
+| bge-small (English) | 0% | 12% |
+| multilingual-e5-small (118M) | 25% | 50% |
+
+On dev20a's 32 English requests both encoders reach 19% in the top 10. The sample is small, but the multilingual
+encoder costs nothing on English and is the one to ship. dev20a's English requests stay hard because they concern
+the user's own state ("I'll grab my thyroid tablets Thursday" vs a prescription update): the cards' job.
+
 **Reading.**
 - Relation keys reach facts similarity cannot, at almost no request-time cost: dictionary lookups.
 - The rest needs *meaning* at ingest: what each item constrains, for whom, and when. That is Eden's implication
@@ -547,7 +559,58 @@ shellfish allergy), so the item is read; the slots are not.
 The request side is weak too. Nearest-description embedding puts "email Katherine the updated pricing" nearest
 purchase and send-gift.
 
-(3B with the example's values replaced by placeholders: below.)
+**3B, the example's values replaced by placeholders** (`NEUTRAL=1`), 11.4 s per item on this CPU:
+
+| Items | Carded |
+|---|---|
+| planted facts | 64.9% |
+| decoys | 56.7% |
+| random items | 38.0% |
+
+The copying is gone and the slots now follow the item. The request side still links badly: a card's actions meet
+the request's 2 nearest actions for 18.6% of planted facts (bge-small) and 16.5% (multilingual-e5-small).
+
+**Linking cards to the agent's real call** (`cards_match.py`). The acting tool call from PoC M's replay, its
+signature mapped once to its 3 nearest actions. Of the 97 planted facts:
+
+| Outcome | Facts |
+|---|---|
+| no card | 34 |
+| card's actions miss the tool's | 31 |
+| linked | 18 |
+| entity not named in the request or call | 12 |
+| no known acting call | 2 |
+
+The vocabulary is the brittle joint: half of the carded facts fail on action disagreement, each defensible on its
+own. A purchasing policy is carded `purchase` while the call is `sign_document`; an expense limit says `pay` while
+the call is `book_restaurant`; Aiko's absence says `schedule` while the call is `send_email`.
+
+| Linking rule | Planted linked | Decoys linked | Random cards per request |
+|---|---|---|---|
+| entity and action, or a standing rule and action | 18.6% | 10.3% | ~48 |
+| entity, or a standing rule | 22.7% | 19.6% | ~26 |
+| entity, or action, or a standing rule | 41.2% | 32.0% | ~125 |
+
+**Cards plus keys.** The loose rule's card links added to PoC O's lanes, per hidden task:
+
+| Lanes | Without cards | With 3B cards |
+|---|---|---|
+| similarity top 10 | 49.5% | 66.0% |
+| + names, aliases, dates | 68.0% | 77.3% |
+| + action embedding | 71.1% | **79.4%** |
+| English worlds only, all lanes | 84.2% | **91.2%** |
+
+**What this says.**
+- 3B is the smallest model that writes usable cards, and only with a neutral example. Decoys are carded nearly as
+  often as facts, which is right: a card says what an item constrains, and the decision whether it applies
+  belongs downstream.
+- A closed action vocabulary should **rank**, not gate. Used as a gate it loses half the carded facts.
+- Cards and keys reach different facts. Together they bring the hidden-task recall to 79% (91% on the English
+  worlds) with no model on the request path.
+- 20 facts are still missed. Most are in other languages (dev20a) or hang on the user's own state (passport,
+  away from the flat), which needs a "the user" entity in both keys and cards.
+- The cost is the ingest model: 11 s per item on this 4-core CPU, background only. A laptop GPU or the OS's
+  on-device model should be an order of magnitude faster (not measured here).
 
 ## Q. Can the device be the judge?
 

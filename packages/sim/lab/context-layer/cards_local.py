@@ -104,6 +104,8 @@ def card_batch(items, today):
         return {}, txt
     out = {}
     for c in cards if isinstance(cards, list) else []:
+        if isinstance(c, dict) and isinstance(c.get("i"), str) and c["i"].strip().isdigit():
+            c["i"] = int(c["i"])  # small models often quote the index
         if isinstance(c, dict) and isinstance(c.get("i"), int) and 0 <= c["i"] < len(items) and c.get("kind") not in (None, "none"):
             c["actions"] = [a for a in c.get("actions") or [] if a in ACTIONS][:3]
             out[c["i"]] = c
@@ -154,7 +156,7 @@ for k in range(0, len(jobs), BATCH):
     gen_s += time.time() - ts
     for n, (role, wi, it, req) in enumerate(chunk):
         rows.append({"role": role, "suite": worlds[wi]["suite"], "id": it["id"], "title": it["title"][:80],
-                     "request": req, "card": cards.get(n)})
+                     "request": req, "card": cards.get(n), "raw": raw if n == 0 else None})
     if (k // BATCH) % 10 == 0:
         print(f"{k + len(chunk)}/{len(jobs)} items {time.time() - t0:.0f}s", flush=True)
 

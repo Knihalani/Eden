@@ -12,6 +12,7 @@ python3 -m venv .venv
 env -u OPENROUTER_API_KEY bun packages/sim/src/lab/hidden-funnel.ts \
   --suite heldout,heldout2,heldout3,heldout4,dev20a --seeds 1 \
   --corpus-dump packages/sim/lab/context-layer/poc-data/data/hidden-dump.jsonl
+# PoCs O–Q also use a 3B GGUF (CARD_MODEL / JUDGE_MODEL) and multilingual-e5-small from Hugging Face.
 ```
 
 | Script | PoC | Runtime on 4 cores |
@@ -25,5 +26,11 @@ env -u OPENROUTER_API_KEY bun packages/sim/src/lab/hidden-funnel.ts \
 | `action_trigger.py out.json` | G: request vs planned action vs risk queries for hidden facts | ~1.5 h |
 | `hook_replay.py out.json` | M: hidden-context tasks replayed through the hook contract (`pre_llm_call` packet, `pre_tool_call` check); `TAU`, `LIMIT`, `RETRY=1` | ~2 h |
 | `draft_query.py 36 out.json` | I: Eden's own model drafts an answer; the draft becomes the retrieval query | ~1 h |
+| `prefetch_value.py` | L: does injecting a predicted read pay for itself on hooks and on the proxy? | ~1 min |
+| `conflict_gate.py out.json` | N: an NLI model as the conflict gate; `ASSUME=1` checks premises written by Eden's model | ~1 h |
+| `keyed_recall.py out.json` | O: recall by relation keys (names, aliases, dates, action embedding) vs similarity | ~10 min |
+| `cards_local.py out.json` | P: implication cards from a local GGUF model; `CARD_MODEL`, `NEUTRAL=1`, `OTHERS` | 3B: ~1 h |
+| `cards_match.py cards.json hook_replay.json` | P: links cards to the agent's real acting call | ~1 min |
+| `judge_local.py out.json` | Q: a local model as screen or judge (P(yes) from logprobs); `JUDGE_MODEL` | ~10 min |
 
 `poc-data/` is not committed.

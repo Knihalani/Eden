@@ -319,10 +319,10 @@ let the agent's own model decide.**
 | Stage | When | What runs | Cost on the device |
 |---|---|---|---|
 | Keys | ingest, every item | names, aliases (email ↔ organisation), dates (calendar fields, dates in text), roles; no model | microseconds per item |
-| Cards | ingest, background | a local model writes each item's implication card (kind, actions, entities, span, limit, state). Model: the OS's own on-device model where there is one (Apple Foundation Models, Gemini Nano, Phi Silica), else a ~3B GGUF the developer opts into. PoC P decides the minimum size | seconds per item, once; nothing at request time |
-| Embeddings | ingest | bge-small, int8 ONNX, in process (D2364) | ~35 MB of weights |
+| Cards | ingest, background | a local model writes each item's implication card (kind, actions, entities, span, limit, state). Model: the OS's own on-device model where there is one (Apple Foundation Models, Gemini Nano, Phi Silica), else a ~3B GGUF the developer opts into. PoC P: 3B is the minimum, with a neutral example; 65% of planted facts carded. Actions rank, never gate | 11 s per item on a 4-core CPU, once, in the background; nothing at request time |
+| Embeddings | ingest | a multilingual small encoder (multilingual-e5-small, 118M, int8 ONNX, in process as D2364 runs bge-small); PoC O: other-language requests 0% → 25% in the top 10 | ~120 MB of weights, ~30 MB int8 |
 | Request keys | request | gazetteer names, dates in any locale (CLDR via `Intl`), the action class from the **tool's name and schema** at `pre_tool_call` (known per tool, cached), BM25 + dense | ~10 ms |
-| Recall | request | the union of key, card and similarity matches: exhaustive over the keys, not top-k | sub-millisecond lookups |
+| Recall | request | the union of key, card and similarity matches: exhaustive over the keys, not top-k. PoC P: 79% of hidden facts (91% on English worlds), vs 50% for similarity alone | sub-millisecond lookups |
 | Screen (optional) | in parallel with the agent's own model call | the local model drops candidates unrelated to the action (PoC Q, 3B: 10% of unrelated items pass at 90% of facts kept). It never blocks: its result is ready by `pre_tool_call` | hidden behind the agent's generation |
 | Decide | the agent's next model call | surviving candidates go out as one-line facts with handles (~15 tokens each, ≤ 6 per acting call) at `pre_tool_call` / the proxy's tail; **the agent's own model** decides what changes the action | tokens, not a model call |
 
@@ -343,9 +343,15 @@ key strength and capped by the token budget. That is fast, but recall then depen
   model, loaded only while ingesting or screening.
 - **Request path:** no generative model; ~10 ms of Eden time before the agent's call.
 
+**Where recall stands (PoC P).** Keys + 3B cards + similarity reach 79.4% of the hidden facts, 91.2% on the
+English worlds. The 20 misses fall in two groups:
+- other-language worlds, which need the multilingual encoder and locale date tables in every lane;
+- the user's own state (passport, away from the flat), which needs a first-class "the user" entity.
+
 **Measure next.**
-- Card quality at 3B and with the OS models (PoC P).
-- Recall of keys + cards + similarity on all five worlds, multilingual encoder included.
+- Cards from the OS models and on a laptop GPU: quality and seconds per item.
+- A "the user" entity in keys and cards, and the multilingual lanes, against the 20 residual misses.
+- Candidate counts after ranking by action and key strength, to set the per-call cap.
 - Whether one-line candidates at the acting call change an API agent's actions without derailing it. This needs
   approved paid calls; it is the gate for the "the agent decides" step.
 
