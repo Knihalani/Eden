@@ -53,7 +53,8 @@ page back.
    are pure reads, and 97% of the files opened were already named in the window before the agent fetched them.
 4. **Focused beats big.** Every model tested degrades as input grows (Chroma "context rot"; NoLiMa: 11 of 13 models
    below half their short-context score at 32k). On LongMemEval a focused ~300-token prompt beat the full 113k for
-   every model. PoC A measures how much of the evidence a compiler keeps in a few thousand tokens.
+   every model. PoC A: on LongMemEval-S, a 2,048-token window compiled for the question kept 94% of the evidence spread
+   over 104k tokens of history; the latest 2,048 tokens kept 3%.
 5. **Proactive context helps, most for weaker agents.** A separate memory agent beside an unmodified action agent
    added +8.3 pp on Terminal-Bench 2.0 (Sonnet 4.5) and +6.8 on τ²-Bench, less for stronger agents (+2.4, +2.5)
    (Meta, 2026). Eden's own harnesses: RealUse-2 75.8% with Eden vs 16.4% without (Pi), 68.8% vs 12.5% (Hermes).
@@ -104,21 +105,26 @@ injected and whether it was used. This replaces today's per-turn cue with a runn
 ### 4. Needs: what the agent is about to require
 
 A **need** is a structured query: who/what (entities), when (times), which action, and the open question. Needs come
-from six triggers, strongest first:
+from six triggers:
 
-1. **Action triggers.** The agent's pending tool call — its arguments name the instance exactly ("calendar.move
-   lunch-with-Priya → Fri 12:00"). This is what D1301's precomputed warnings lacked and what the request's words lack
-   (lesson 2): the agent's own action carries the vocabulary. Eden already checks acting tools (`guardTools`); the
-   design makes the action the primary trigger, not an afterthought.
-2. **Request triggers.** The user's message (today's push path, kept).
+1. **Request triggers.** The user's message (today's push path, kept). Through the real hooks it is still the best
+   retrieval query Eden gets: the planted fact is in its top 3 for 42% of hidden-context tasks (PoC M).
+2. **Action triggers.** The agent's pending acting call (`pre_tool_call`, PreToolUse, or the proxy seeing the tool
+   call). It names the instance exactly ("calendar.move lunch-with-Priya → Fri 12:00"), which D1301's precomputed
+   warnings lacked. But as *query text* it is worse than the request (21.6% vs 42.3% in the top 3, PoC M): most of
+   it is the agent's own words, an email body or a subject line. So the action is the **decision point**, not the
+   search. Eden retrieves with the request plus the call's entities and times, and the judge compares each
+   candidate with the concrete call. It is also the last moment before something irreversible happens, so it gets
+   the judge budget the request path may have skipped.
 3. **Plan triggers.** The agent's stated plan in its previous answer ("I'll reschedule…", "next, open config.py").
 4. **Prediction triggers.** A small model predicts the agent's next one to three actions from the window (published
    self-speculating agents reach 61% next-call hit@1 at 4B; PoC F's heuristic 25% top-1, 42% top-5). Predicted needs
    are **prefetched** into Eden's own caches, never injected on prediction alone: PoC L priced injecting the predicted
    read on 2,000 real sessions and it cost 27% more on host hooks (where an injection is permanent) and 5% more on
    the proxy.
-5. **Uncertainty triggers** (local models). Token entropy and a linear probe on the model's state before and during
-   generation (FLARE, DRAGIN, semantic-entropy probes; PoC B measures it on a 1.5B model).
+5. **Uncertainty triggers** (local models only). Token entropy and a linear probe on the model's state before and
+   during generation (FLARE, DRAGIN, semantic-entropy probes). At 1.5B a draft's token confidence did not separate
+   known from guessed answers (PoC I), so this waits for ≥7B local models and a probe (phase 5).
 6. **Change triggers.** A supplier reports a change (MCP `subscriptions/listen`, mail push, a poll) that bears on an
    open commitment of the session (today's `planConflict`, generalised).
 
@@ -295,7 +301,7 @@ local; an agent whose model is local can share that endpoint.
 | Admission control (extract/stub at entry, PoC C's main lever) | yes | yes where the host lets a hook replace a tool result (`transform_tool_result`, `updatedToolOutput`) | no | yes |
 | Batched masking of older history, cache epochs | yes | no: the host owns history; Eden keeps its own additions small and sends each once (D385) | no | yes |
 | Transient injection (gone after one call) | yes (mid-conversation system message, `clear_at`) | no: hosts keep injected context in history, so a packet is permanent and must earn its tokens | no | yes |
-| Draft-as-query (PoC I) | Eden's own model drafts; or the agent's previous answer is the draft | Eden's own model drafts inside the 3 s wait, or late via the queue | no | the agent's own draft, with logprobs |
+| Draft-as-query (PoC I: +2.8 points of evidence, lower answer accuracy; not on the critical path) | the agent's previous answer's entities, as extra queries for the next turn | off the critical path only: the draft took most of the 3 s wait (p90 3.2 s with retrieval, PoC M) | no | the agent's own draft |
 | Uncertainty trigger, KV reuse, mid-generation injection | no (API model) | no | no | yes (PoC B, D) |
 
 Three consequences shape the build order:
@@ -415,8 +421,13 @@ Each phase ends with a measurement that decides whether the next one starts.
 
 ## Open questions and risks
 
-- **Judgement cost.** The judge call is the main cost and latency of proactivity (~1 s). Phase 3 must show the
-  tiered gate keeps it to a minority of turns.
+- **Judgement cost.** The judge call is the main cost and latency of proactivity (~1 s). PoCs M and N show no cheap
+  stage can replace it (relevance and small NLI models both fail to tell a fact from a look-alike). Phase 3 must
+  show the bounded candidate list keeps it within the hooks' 3 s.
+- **Reach.** Through the hooks, retrieval puts the planted fact in the top 3 for 45% of hidden-context tasks
+  (20% in the hardest world). Model-written queries raise the reachable share from 59% to 77% at depth 50
+  (PoC G), but only a judge can afford to read that deep. Reach, not injection mechanics, is the ceiling on
+  proactivity.
 - **Page-fault quality.** Eviction that loses something the agent needed silently hurts it; PoC C's fault proxy is
   only an upper bound on detection. Phase 1's live gate is the real test.
 - **Prediction precision.** Prefetch is free only if it is not injected; prediction errors must cost supplier calls
