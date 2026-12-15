@@ -18,7 +18,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | I | Is a model's closed-book guess a better query than the question? | Slightly better for finding evidence (+2.8 points; preferences +11), worse for answering (47% → 39% with a 1.5B reader), and the guess's confidence cannot time injection. Not on the critical path |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
-| A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | see below |
+| A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | 35% correct from Eden's 1,024-token window vs 0% from the latest 1,024 tokens (oracle evidence 30%). Raw confidence is inverted because abstentions are confident. The abstention itself flags missing evidence (98%), which is visible as text even from API agents. Among real answers, min logprob separates right from wrong at AUROC 0.85 (local only) |
 | G | Do model-written queries (the planned action, "what could go wrong") find facts the request cannot? | They lift the ceiling: request-only retrieval plateaus at 59% of planted facts even 50 deep, separate model queries reach 77%. At equal candidate count they tie (59% vs 58%), and decoys surface as often as facts, so a cheap judge is what makes the extra depth usable |
 
 ## C. Window economics on real agent sessions
@@ -383,7 +383,43 @@ The sliding window keeps 0–10% of each.
 
 ## A2/B. Answering from compiled windows; confidence as a trigger
 
-(pending)
+**Method.** The same 60 questions as A. A 1.5B local model (Qwen2.5-1.5B-Instruct Q4, CPU) answers from four
+windows, told to reply "I don't know" when the excerpts lack the answer (`lme_answer.py`):
+
+- no window;
+- the latest 1,024 tokens;
+- Eden's compiled 1,024 tokens;
+- the oracle: only the evidence sessions' turns.
+
+Correctness is a lenient match against the gold answer. No LLM judge was available offline, so absolute accuracy is
+a floor; the comparison between windows is the point.
+
+| Window | Accuracy | "I don't know" | Evidence in window | Prompt |
+|---|---|---|---|---|
+| none | 0.0% | 93.3% | 0% | 129 tok |
+| latest 1,024 tokens | 0.0% | 100% | 1.7% | 1,242 tok |
+| **Eden, 1,024 tokens** | **35.0%** | 36.7% | 93.3% | 1,247 tok |
+| oracle evidence | 30.0% | 46.7% | 100% | 1,154 tok |
+
+**Confidence as a trigger.** Across all answers, the model's token confidence is *inverted*: AUROC 0.34–0.45 for
+correct vs wrong, 0.08–0.11 for evidence present vs absent. The reason is that "I don't know" is said confidently.
+Separating the two:
+
+- **Abstention is the signal.** With the evidence absent the model abstains 98% of the time (63 answers). With it
+  present, 41% (117), because a 1.5B reader often fails to read what is there.
+- **Among answers that are not abstentions** (70), the least likely token separates right from wrong: AUROC 0.85
+  for min logprob, 0.83 for first-token probability, 0.81 for mean logprob.
+
+**Reading.**
+- With the same ~1.2k tokens of context, a compiled window turns a model that can answer nothing into one that
+  answers a third. It matches the oracle evidence, which this small reader handles no better.
+- For triggers, the useful signal is two-stage:
+  1. **Did the model say it does not know?** This is text, visible on any surface that sees the answer: the proxy,
+     a framework hook, Claude Code's transcript at Stop.
+  2. **If it answered, how sure was it?** This needs logprobs, so local mode only.
+- An agent's admission that it could not find something is therefore a **miss trigger** on every surface: Eden
+  searches with the question the agent could not answer and delivers on the next call. This is the one uncertainty
+  signal API agents give away for free.
 
 ## G. Action triggers on Eden's hidden-context suites
 

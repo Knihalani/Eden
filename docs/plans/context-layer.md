@@ -220,6 +220,10 @@ Eden forwards, streams the answer back unchanged (fail open, as today), and watc
 
 - **Usage**: did the answer use what was injected (today's distinctive-token inference)? Did the next action hit a
   page fault? Did the agent call `ask_context` after Eden was silent (a missed injection)?
+- **Miss trigger** (every surface that sees the answer: proxy, framework hooks, Claude Code's transcript at Stop).
+  The agent says it could not find or does not know something. In PoC A2/B a model abstained on 98% of answers
+  whose evidence was missing. Eden searches with what the agent could not answer and delivers on the next call.
+  It is the one uncertainty signal an API model gives away as text.
 - **Local models only — mid-generation injection.** When Eden runs the model, it reads token probabilities as they
   stream. On an uncertainty trigger it stops, injects, and resumes from the KV cache (prefix reuse makes this cost
   only the injected tokens; PoC D measures it on CPU). API models allow none of this (no logprobs on Anthropic,
