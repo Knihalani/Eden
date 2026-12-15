@@ -13,6 +13,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | F | How much agent work is fetching context, and is the need visible beforehand? | 45% of 53,440 agent steps are pure reads; 97% of opened files and 94% of search terms were already named in the window before the fetch |
 | D | What does injection cost on a local model? | With the session's KV reused: 1.4 s to inject 158 tokens vs 14.6 s to rebuild a 2k-token session on CPU; stop–inject–resume mid-answer 1.6 s; restoring a saved session 0.4 s |
 | H | Can a context layer resolve conflicts between suppliers without a model? | On FactConsolidation, "the later of two near-identical facts wins" lifted the right top-1 fact from 53→78% (6k) and 58→89% (32k) |
+| M | Through real agent hooks (`pre_llm_call` + `pre_tool_call`), does the hidden fact reach the agent before it acts? | Retrieval puts it in the top 3 for 45% of tasks (control decoys 49%). A relevance gate cannot tell them apart: at a threshold firing on 19% of control turns it delivers 10%. The agent's real acting call is a worse query than the message (22% vs 42%). Hooks fit the time budget (0.7–1 s); a sidecar draft does not (p90 3.2 s) |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
 | A2/B | Does a small local model answer better from it, and does its confidence say when the evidence is missing? | see below |
@@ -93,6 +94,82 @@ needs that leave no name in the next action.
 fetched is almost always named before it is fetched. A crude heuristic predicts the next file a quarter of the time;
 published learned predictors reach 61% next-call hit@1 at 4B (2607.25816). Prefetching the predicted context (and
 injecting it only when the prediction holds) can remove model round trips, each of which re-reads the whole window.
+
+## M. The injection path through real agent hooks
+
+**Question.** Most agents give Eden two hooks, not the model call:
+
+- **`pre_llm_call`** (Hermes) / UserPromptSubmit (Claude Code and similar): the user's message, with at most 3 s to
+  return a packet.
+- **`pre_tool_call`** / PreToolUse: an acting tool's call, which Eden may block. The finding becomes the tool's
+  result.
+
+The agent's model is an API model, so Eden sees only text. Does a planted fact reach the agent before it acts?
+
+**Method.** We replay all 97 hidden-context tasks and their 97 controls through that contract (`hook_replay.py`),
+with a 1.5B local model standing in for the agent:
+
+1. **`pre_llm_call`:** retrieve, then return up to 3 items (≤450 tokens) whose cross-encoder score clears TAU.
+   - Arm **R** queries by the message.
+   - Arm **RD** queries by the message plus a draft of the expected tool calls, written by Eden's own model role.
+2. **The agent writes its acting call** with the packet in context.
+3. **`pre_tool_call`:** Eden queries by that real call plus the message, and blocks on any new item that clears
+   TAU.
+
+Every hook is timed. The rankings are recorded, so TAU can be swept afterwards (`hook_replay_sweep.py`).
+
+**Where the planted fact ranks, before any gate:**
+
+| Query | Planted fact in the top 3 | Control decoy in the top 3 |
+|---|---|---|
+| the message (`pre_llm_call`, R) | 42.3% | 46.4% |
+| message + Eden's draft (RD) | 40.2% | 38.1% |
+| the agent's real acting call + message (`pre_tool_call`) | 21.6% | 16.5% |
+| either hook (R) | 45.4% | 48.5% |
+
+By world, the message's top 3 holds the fact in 50–67% of tasks in heldout 1–4, and in only 20% in dev20a.
+
+**With a relevance gate (cross-encoder score ≥ TAU), arm R:**
+
+| TAU | Hidden: fact delivered by either hook | Control: turns with a packet | Control: acting calls blocked |
+|---|---|---|---|
+| −2 | 24.7% | 29.9% | 43.3% |
+| −1 | 17.5% | 23.7% | 28.9% |
+| 0 | 10.3% | 18.6% | 25.8% |
+| 2 | 4.1% | 9.3% | 12.4% |
+| 4 | 1.0% | 3.1% | 1.0% |
+
+**Time.** Measured on 4 CPU cores:
+
+| Step | Median | p90 |
+|---|---|---|
+| `pre_llm_call` retrieval | 0.73 s | 0.87 s |
+| `pre_tool_call` retrieval | 0.95 s | – |
+| Eden's draft (RD) | 1.18 s | 2.15 s |
+| RD total | 2.04 s | 3.16 s |
+
+The RD total breaks the 3 s budget at p90 on a CPU.
+
+**Reading.**
+- **Retrieval reaches the fact about half the time; the gate throws most of that away.** The planted facts score
+  low on a relevance model: "Katherine left the company" is not *about* "email Katherine the pricing" the way a
+  pricing thread is. The decoy scores the same. No threshold separates them: every TAU that keeps the fact also
+  fires on control turns as often. This is D710 again, measured through the hooks. Relevance can rank
+  candidates, but cannot decide whether to speak.
+- **The agent's real acting call is a worse query than the user's message** (22% vs 42% in the top 3). The call
+  is mostly the agent's own words (an email body, a subject line). It adds 3 points over the message alone. So
+  `pre_tool_call` earns its place as the *decision point* (the concrete action is what a judge checks a fact
+  against), not as a retrieval trigger.
+- **Eden's draft adds nothing to the hook path** and costs most of the 3 s budget. On API-model agents the draft
+  belongs off the critical path: run it after the packet is returned and deliver through the tool-result queue.
+- **What the hook path needs:** retrieval as today, then a *conflict* judgement per candidate against the message
+  and against the acting call. PoC N tests the cheapest such judge.
+
+**Limits.**
+- The stand-in agent is a 1.5B model, so its acting call is noisier than a frontier model's.
+- Its reaction to a block is not measured (`RETRY=1` records it, but a 1.5B model's rewrite says little about an
+  API model's).
+- The TAU sweep holds the agent's call fixed.
 
 ## L. Is prefetching into the window worth it? Priced per surface
 
