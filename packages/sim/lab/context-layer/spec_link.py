@@ -29,7 +29,8 @@ Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|
      LISTWISE (1.0: weight of the loss that makes each positive outscore its own negatives), GEN (spec_gen.py
      outputs, comma-separated, added to the training groups), INIT (a spec_pretrain.py checkpoint to start from),
      SOFT (1: train on the teacher's P(yes) from spec_gen.py --label), FILTER (1: drop
-     generated lines the teacher contradicts), DIR (1: the ingest-time person -> organisation directory marks a named person's organisation in items)
+     generated lines the teacher contradicts), DIR (0; 1: an ingest-time person -> organisation directory marks a named person's organisation in
+     items. Off: in its first run it ranked worse, 66% vs 80% at top 50, as the user's own company links everyone)
 """
 
 import json
@@ -129,7 +130,7 @@ def canon(text, shared, now_ord, year, now_wd):
 
 
 PUBLIC_MAIL = {"gmail", "googlemail", "outlook", "hotmail", "yahoo", "icloud", "live", "me", "proton", "aol"}
-USE_DIR = os.environ.get("DIR", "1") == "1"
+USE_DIR = os.environ.get("DIR", "0") == "1"
 
 
 def orgkey(s):

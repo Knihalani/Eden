@@ -697,6 +697,14 @@ capacity-limited: the network memorises Eden's ~900 templates. More seeds of the
 CPU). Small stays right for the device, and the gains have to come from more varied data (teacher-written pairs)
 and from learning to read first (pretraining): the next two GPU jobs.
 
+**A failed variant: a person → organisation directory.** Built at ingest from mail headers, signatures, titles and
+CRM records, it marks the organisation of a person the request names wherever an item mentions it (`DIR=1`). Same
+CPU setup as the first run: AUROC vs look-alike 0.64 (vs 0.63), but ranking much worse: 40% in the top 10 and 66% in
+the top 50 (vs 55% and 80%); 56 tasks worse, 34 better. The user's own company is everyone's organisation, so the
+symbol fires on most items. It stays off; a version that excludes the user's own organisation is untested. The case
+that motivated it ("share with Lars Nilsen" vs "nobody share with anyone at Tyrell Bio") is not in the corpus at
+all: the link is in the world's people list, which a real deployment gets from contacts or from the agent's call.
+
 **The ceiling to distil toward.** Open-weights instruct models as judges on the same pairs (`spec_gen.py --judge`,
 vLLM on the T4, AWQ 4-bit):
 
