@@ -979,7 +979,15 @@ async function runSeed(
     const items = rows.map((raw) => {
       const it = sanitizeItem(raw);
       // `at` and the world's `now` (F2): an item's date (packages/sim/lab/f2-state/build.py).
-      return { id: raw.id, h: cardKey(it), title: it.title, text: it.text.slice(0, 1_200), at: raw.updatedAt };
+      return {
+        id: raw.id,
+        h: cardKey(it),
+        title: it.title,
+        text: it.text.slice(0, 1_200),
+        at: raw.updatedAt,
+        src: raw.sourceId,
+        meta: raw.meta,
+      };
     });
     const asks = tasks.map((t, i) => ({ template: t.template, request: t.text, planted: planted[i]?.id ?? "" }));
     appendFileSync(CORPUS_DUMP, `${JSON.stringify({ suite, seed, variant, now: world.now, tasks: asks, items })}\n`);

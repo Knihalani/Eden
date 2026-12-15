@@ -289,6 +289,66 @@ The same walkthrough on a host-hook agent (Hermes, Claude Code), which is where 
 
 There is no stop-and-resume here: the agent's model is an API model.
 
+## Miss nothing, entirely on the device, as fast and light as possible
+
+The owner's three hard requirements (2026-12-15):
+
+1. **Miss nothing.**
+2. **Run everything on the end user's device.** The customers are people who build agents and ship Eden inside
+   them.
+3. **Be as fast and as light as possible.**
+
+PoCs O, P and Q measured what each demands. They give one shape: **think at ingest, look up at request time, and
+let the agent's own model decide.**
+
+**Why that shape.**
+- **Similarity search cannot miss nothing.** It reaches about half the hidden facts (PoC M), because the link
+  between a request and the fact that changes it is a *relation*: same person, same day, the company behind a
+  name, a rule over that kind of action. It is not similar wording. Keys for those relations, built when an item
+  arrives, reach 71% with plain lookups (PoC O). The rest needs the item's *meaning* (what it constrains, for whom,
+  when), which only a model can read.
+- **Every model-quality step must sit off the request path.** A 3B model judges at ~2 s per candidate on a CPU
+  (PoC Q), and requests bring tens of candidates. At ingest the same model runs once per item in the background:
+  an initial backfill, then a few seconds per new item.
+- **No model that fits on a device can make the final call.** Relevance, NLI and 0.5–3B models all fail to tell
+  "Katherine left the company" from "Katherine is back and still the owner" (PoCs M, N, Q). The one strong model
+  in the loop is the agent's own, which is called anyway.
+
+**The pipeline under these constraints:**
+
+| Stage | When | What runs | Cost on the device |
+|---|---|---|---|
+| Keys | ingest, every item | names, aliases (email ↔ organisation), dates (calendar fields, dates in text), roles; no model | microseconds per item |
+| Cards | ingest, background | a local model writes each item's implication card (kind, actions, entities, span, limit, state). Model: the OS's own on-device model where there is one (Apple Foundation Models, Gemini Nano, Phi Silica), else a ~3B GGUF the developer opts into. PoC P decides the minimum size | seconds per item, once; nothing at request time |
+| Embeddings | ingest | bge-small, int8 ONNX, in process (D2364) | ~35 MB of weights |
+| Request keys | request | gazetteer names, dates in any locale (CLDR via `Intl`), the action class from the **tool's name and schema** at `pre_tool_call` (known per tool, cached), BM25 + dense | ~10 ms |
+| Recall | request | the union of key, card and similarity matches: exhaustive over the keys, not top-k | sub-millisecond lookups |
+| Screen (optional) | in parallel with the agent's own model call | the local model drops candidates unrelated to the action (PoC Q, 3B: 10% of unrelated items pass at 90% of facts kept). It never blocks: its result is ready by `pre_tool_call` | hidden behind the agent's generation |
+| Decide | the agent's next model call | surviving candidates go out as one-line facts with handles (~15 tokens each, ≤ 6 per acting call) at `pre_tool_call` / the proxy's tail; **the agent's own model** decides what changes the action | tokens, not a model call |
+
+**Without a screen model** (a phone, or a developer who opts out), the same path runs with candidates ordered by
+key strength and capped by the token budget. That is fast, but recall then depends on the cap.
+
+**What "miss nothing" means operationally:**
+- Every item a key, a card or the similarity lane links to the action is shown to a model before the action
+  runs: the screen's, then the agent's.
+- Nothing linked is dropped by a threshold.
+- Misses can then come from only two places, and both are measurable: an item with no key linking it (PoC O's
+  residue: roles, other languages, the user's own standing state), and a card the ingest model got wrong
+  (PoC P).
+
+**What it costs the developer's users.**
+- **Base:** the Bun daemon at ~70 MB RSS plus ~2 KB per item (perf-local.md), and ~35 MB of encoder weights.
+- **Optional:** the card and screen model. Free where the OS ships one; otherwise about 2 GB on disk for a 3B Q4
+  model, loaded only while ingesting or screening.
+- **Request path:** no generative model; ~10 ms of Eden time before the agent's call.
+
+**Measure next.**
+- Card quality at 3B and with the OS models (PoC P).
+- Recall of keys + cards + similarity on all five worlds, multilingual encoder included.
+- Whether one-line candidates at the acting call change an API agent's actions without derailing it. This needs
+  approved paid calls; it is the gate for the "the agent decides" step.
+
 ## What each integration actually gives Eden
 
 The pipeline above is the full design. Eden runs on surfaces with different powers (INTEGRATION.md), and every

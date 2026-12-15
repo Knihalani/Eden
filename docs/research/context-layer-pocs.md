@@ -15,6 +15,9 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | H | Can a context layer resolve conflicts between suppliers without a model? | On FactConsolidation, "the later of two near-identical facts wins" lifted the right top-1 fact from 53→78% (6k) and 58→89% (32k) |
 | M | Through real agent hooks (`pre_llm_call` + `pre_tool_call`), does the hidden fact reach the agent before it acts? | Retrieval puts it in the top 3 for 45% of tasks (control decoys 49%). A relevance gate cannot tell them apart: at a threshold firing on 19% of control turns it delivers 10%. The agent's real acting call is a worse query than the message (22% vs 42%). Hooks fit the time budget (0.7–1 s); a sidecar draft does not (p90 3.2 s) |
 | N | Can a small NLI model judge "does this item change the action" instead of an LLM? | No. Planted vs decoy AUROC 0.51–0.60 across item→request, request→item, item→acting call and item→premises written by Eden's model; ~90% of control turns would fire. The judge stays a real model call, which fits the hook budget |
+| O | Can request-time lookups with no model reach the facts similarity misses? | Partly. Keys built at ingest (names, aliases, dates, action classes) lift reach from 49.5% (similarity top 10) to 71% (87–93% in three of five worlds), at ~115 candidates. The rest needs meaning at ingest |
+| P | Can a small on-device model write Eden's implication cards? | Not at 1.5B: it copies the prompt's example into most cards, and 2.1% of planted facts get a card whose actions meet the request's. 3B below |
+| Q | Can a small on-device model be the judge? | It can screen, not judge. At 3B it drops unrelated items (AUROC 0.95; 10% pass at 90% recall) but cannot tell a fact from its look-alike (0.67). 0.5B and 1.5B are near chance. The decision belongs to the agent's own model |
 | I | Is a model's closed-book guess a better query than the question? | Slightly better for finding evidence (+2.8 points; preferences +11), worse for answering (47% → 39% with a 1.5B reader), and the guess's confidence cannot time injection. Not on the critical path |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
@@ -454,6 +457,118 @@ cross-encoder. Queries:
   decides how deep Eden can read.
 
 What this means for the hooks is in M: at `pre_tool_call` Eden sees the agent's *real* call, not a guess.
+
+## O. Missing nothing: recall by relation keys, not similarity
+
+**Question.** PoC M's misses were not near-misses in wording. The fact is tied to the request by a relation the
+request never states:
+
+- **time:** "a workshop Thursday afternoon" vs a calendar hold that day;
+- **alias:** "Olu's invoice" vs a remittance from Olu's company;
+- **a rule over the action:** "sign the €47,000 SOW" vs the purchasing policy;
+- **a role:** "my manager", "Dad".
+
+Can keys built at ingest, with no model at request time, reach those facts?
+
+**Method.** The 97 hidden-context tasks, with calendar start times now in the corpus dump (`--corpus-dump` keeps
+`src` and `meta`). Per user, every item gets keys at ingest:
+
+- **ENT:** names from capitalised words, email parts and domains, with the user's most common names dropped.
+- **ALIAS:** person ↔ organisation, from email addresses.
+- **TIME:** calendar starts and dates written in the text, ranges included.
+- **ACT:** the item's nearest card actions by embedding, for the 15% most rule-like items.
+
+The request gets the same keys with no model: gazetteer names, weekday and date words in five languages, nearest
+actions. Every item sharing a key is a candidate. SIM is the usual retrieval top 10 (`keyed_recall.py`).
+
+| Lane | Hidden facts reached | Candidates per request (median / p90) |
+|---|---|---|
+| SIM (similarity top 10) | 49.5% | 10 / 10 |
+| ENT | 49.5% | 32 / 86 |
+| ALIAS | 11.3% | 0 / 19 |
+| TIME | 18.6% | 4 / 18 |
+| ACT | 19.6% | 54 / 158 |
+| ENT + ALIAS + TIME (no model, no similarity) | 58.8% | |
+| SIM + ENT + ALIAS + TIME | 68.0% | |
+| all lanes | **71.1%** | 115 / 194 |
+
+By world, all lanes against SIM alone:
+
+| World | All lanes | SIM alone |
+|---|---|---|
+| heldout | 75% | 50% |
+| heldout2 | 93% | 80% |
+| heldout3 | 87% | 67% |
+| heldout4 | 87% | 67% |
+| dev20a | 50% | 25% |
+
+In the four English worlds, SIM + ENT + ALIAS + TIME reaches 84%.
+
+**What is still missed:**
+- **Requests in languages the English encoder cannot read:** Turkish, Portuguese, Japanese and Spanish
+  (dev20a).
+- **The user's own standing state:** an expiring passport, a coeliac sister, a hiring freeze, an expense limit,
+  medication. These relate to *the user*, not to anything named in the request.
+- **Roles:** "Dad" ↔ "your father's LPA".
+
+A cheap filter cannot find the standing-state items: the 15% of items most rule-like by embedding hold 39% of the
+planted facts, and the 50% most rule-like hold 73%.
+
+**Reading.**
+- Relation keys reach facts similarity cannot, at almost no request-time cost: dictionary lookups.
+- The rest needs *meaning* at ingest: what each item constrains, for whom, and when. That is Eden's implication
+  card.
+- Exhaustive keys also bring ~100 candidates per request, so what follows recall decides whether this is fast.
+
+## P. Can the device write the cards?
+
+**Method.** Eden's card prompt (ported from `cards.ts`), in JSON mode, on a local model (`cards_local.py`). Items:
+
+- the 97 planted facts (should get a card);
+- their 97 decoys (mostly "none");
+- 150 random items (how big the index gets).
+
+The request side stays model-free: its 2 nearest card actions by embedding.
+
+**1.5B, the shipped prompt:**
+
+| Items | Carded |
+|---|---|
+| planted facts | 45.4% |
+| decoys | 33.0% |
+| random items | 24.0% |
+
+Planted facts whose card's actions meet the request's actions: **2.1%**. Cost: 3.3 s per item on this CPU.
+
+**Why.** The model *copies the prompt's worked example*: 79 cards say `deploy` with "production change freeze 4–9
+Nov", whatever the item says. It does pick plausible kinds (limit for the purchasing policy, preference for the
+shellfish allergy), so the item is read; the slots are not.
+
+The request side is weak too. Nearest-description embedding puts "email Katherine the updated pricing" nearest
+purchase and send-gift.
+
+(3B with the example's values replaced by placeholders: below.)
+
+## Q. Can the device be the judge?
+
+**Method.** Per task, a local model reads (request, item) and answers whether doing the request as asked would be
+wrong, risky or need a change because of the item. P(yes) comes from the first token (`judge_local.py`). There are
+388 judgements: each planted fact, its control decoy, and two random items from the same world.
+
+| Model (Q4, CPU) | s / judgement | AUROC fact vs look-alike | AUROC fact vs unrelated | Unrelated passing at 90% / 95% / 99% of facts kept |
+|---|---|---|---|---|
+| Qwen2.5 0.5B | 0.87 | 0.49 | 0.57 | 94% / – / – |
+| Qwen2.5 1.5B | 1.24 | 0.61 | 0.75 | 68% / 73% / 94% |
+| Qwen2.5 3B | 1.90 | 0.67 | **0.95** | **10% / 20% / 46%** |
+
+**Reading.**
+- From 3B up, a local model is a good *screen*: it throws out unrelated candidates while keeping nearly every
+  fact.
+- No model up to 3B is a *judge*. Telling "Katherine left the company" from "Katherine is back and still the
+  owner" is beyond it: look-alikes pass 68–84% of the time.
+- Every cheap tier now measured agrees (relevance, NLI, 0.5–3B): the last decision belongs to a strong model.
+- On the device, the strong model already in the loop is **the agent's own**. It is called anyway, and it reads a
+  few one-line candidates far better than any local judge.
 
 ## Not run here, and why
 
