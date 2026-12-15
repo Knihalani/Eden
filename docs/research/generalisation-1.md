@@ -184,3 +184,37 @@ costly one stays on because the eval's synthetic `people-and-days` turn needs it
 
 The forum's loss is on posts outside the dense window (the newest 2,000): older than the copy they fall from 50 to
 17–19 cited, while those inside it rise from 47 to 62.
+
+## Follow-up: the encoder decides (D2366–D2370)
+
+With a sentence encoder (bge-small) and a cross-encoder (ms-marco-MiniLM-L-6) wired, both served locally at $0, the
+lexical and dense lanes only nominate and the cross-encoder orders the explicit ask's pool (D2366). A probe then
+followed each of the 165 dev misses through the ask:
+
+| Where the gold item was lost                                  | Misses | What took it                    |
+| ------------------------------------------------------------- | -----: | ------------------------------- |
+| never among `rank`'s candidates, outside the 3,000-item copy  |     46 | — (the connector's own search)  |
+| never among `rank`'s candidates, inside the copy              |     59 | thread seating (D2369), in part |
+| in the reranked pool, below its fifth seat                    |     52 | unsure widening (D2370)         |
+| dropped by `contradicts`' name check before any model read it |      7 | D2367                           |
+| below the lexical admission gate                              |      1 | —                               |
+
+Typos also reached the models raw: the word search read `askSpell`'s corrections, the encoder and the reranker did not
+(D2368). Locked-test cited, each change read once against the one before:
+
+| Defaults                                                        | Test cited | Answered | Paired, cited     |
+| --------------------------------------------------------------- | ---------: | -------: | ----------------- |
+| fusion, the question embedded as asked (D2365)                  |       68.7 |     64.4 |                   |
+| cross-encoder reorders the pool (D2366)                         |       71.0 |     68.1 | +2.3*             |
+| name check left to the encoder (D2367)                          |       71.3 |     68.3 | +0.3              |
+| corrected wording for the models, threads seated (D2368, D2369) |       73.9 |     71.4 | +2.6 [+1.3, +4.0] |
+| eight items when the encoder doubts its best (D2370)            |       75.4 |     71.8 | +1.5 [+0.8, +2.4] |
+
+Without the `list` kind, whose gold is a writer's sample (D2363), test cited went 82.8 → 90.2 over the same steps. Measured and not adopted on
+the way: a larger dense encoder (snowflake-arctic-embed-m, −0.3), a larger copy (every item, −0.3), the jina-turbo
+reranker (−1.8*), the reranker choosing each answer's excerpt (shown +1.3, mail only), a second live query of the
+question's rarest words (+0.3), thread siblings by title joining the reranked head (+0.0).
+
+What is left is mostly paraphrase: the forum's indirect wording cites about half its answers ("what rough multiplier
+did I mention" for a post that says "a multiple of an employee's hourly rate"), and many of those posts sit outside
+the copy, where only the connector's own word search reaches them.
