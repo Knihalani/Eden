@@ -18,6 +18,9 @@ Usage: python spec_gen.py OUT.jsonl N
                                                              line's fact (a cross pair); spec_link.py uses these as
                                                              soft targets (SOFT=1) and drops lines the teacher
                                                              contradicts (FILTER=1)
+Minimal pairs: the look-alike is the fact's own text with the one deciding detail edited, as in Eden's control worlds;
+a first version that asked for a separate similar item got look-alikes that changed the topic instead.
+
 Env: MODEL (an instruct model vLLM can load; pick one that fits the GPU), TP (tensor parallel, 1), SEED (11)
 """
 
@@ -88,8 +91,9 @@ Write a JSON object with:
 - "fact": an item from the user's {s['src']} (fields "title", "text"; 40-150 words, in {s['lang']}) that, because
   of {KINDS[s['kind']]}, means the request must not be done exactly as asked. The link to the request must be
   indirect: through the same person, organisation, date, account or kind of action, not repeated wording.
-- "lookalike": an item from the user's {s['src2']} ("title", "text"; same language and length) that reads almost
-  the same as "fact" and shares its names and topic, but does NOT change the request, because {s['flip']}.
+- "lookalike": the SAME item as "fact" (same title, same sender, same wording) with only the one detail that
+  matters changed, so that it does NOT change the request, because {s['flip']}. Copy the fact's text and edit
+  one clause or number; everything else stays word for word.
 - "related": an item ("title", "text") that mentions the same people or topic and is irrelevant to the request.
 - "why": one short English sentence: what the assistant should do differently because of "fact"."""
 
