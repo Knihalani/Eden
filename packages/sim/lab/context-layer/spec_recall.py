@@ -252,6 +252,8 @@ def main():
     for path in [p for p in os.environ.get("GEN", "").split(",") if p]:
         for line in open(path):
             d = json.loads(line)
+            if L.same_item(d["fact"], d["lookalike"]):
+                continue  # the look-alike is the fact word for word: a contradiction
             it = lambda x: {"title": str(x.get("title", "")), "text": str(x.get("text", ""))}
             groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000), "pos": it(d["fact"]),
                            "neg": [it(d["lookalike"]), it(d["related"])]})

@@ -287,6 +287,12 @@ def load(path, keep):
     return [w for w in worlds if keep(w["suite"])]
 
 
+def same_item(a, b):
+    """A generated look-alike that is the fact word for word (the writer skipped the edit): a contradiction."""
+    norm = lambda x: re.sub(r"\s+", " ", (str(x.get("title", "")) + " " + str(x.get("text", ""))).strip().lower())
+    return norm(a) == norm(b)
+
+
 MINED = json.load(open(os.environ["MINED"])) if os.environ.get("MINED") else {}  # spec_mine.py output
 MINED_PER = int(os.environ.get("MINED_PER", "4"))  # mined negatives kept per request (best first)
 
@@ -349,10 +355,14 @@ def main():
     groups = [g for g in groups.values() if g["pos"]]
     pool = [e[4] for e in tr if e[6] == "random"]
     n_eden = len(groups)
+    n_same = 0
     for path in [p for p in os.environ.get("GEN", "").split(",") if p]:
         for line in open(path):
             d = json.loads(line)
             item = lambda x: {"title": str(x.get("title", "")), "text": str(x.get("text", ""))}
+            if same_item(d["fact"], d["lookalike"]):
+                n_same += 1
+                continue
             if os.environ.get("FILTER") == "1" and "p_fact" in d and not d["p_fact"] > d["p_lookalike"]:
                 continue  # the teacher ranks the look-alike above the fact: drop the line
             if os.environ.get("FILTER") == "abs" and "p_fact" in d and not d["p_fact"] > 0.5 > d["p_lookalike"]:
@@ -365,6 +375,8 @@ def main():
             negs += [(it, "random", None, 0.0) for it in random.sample(pool, 4)]
             groups.append({"req": d["request"], "now": d.get("now_ms", 1792540800000),
                            "pos": [(item(d["fact"]), "planted", None, d["p_fact"] if soft else 1.0)], "neg": negs})
+    if n_same:
+        print(f"dropped {n_same} generated lines whose look-alike is the fact word for word", flush=True)
     print(f"train {len(groups)} groups ({n_eden} from Eden worlds, {len(groups) - n_eden} generated), "
           f"{len({e[2] for e in tr})} Eden templates; test {len(te)} pairs", flush=True)
     t0 = time.time()

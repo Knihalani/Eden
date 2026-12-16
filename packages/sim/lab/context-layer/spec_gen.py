@@ -107,7 +107,14 @@ def parse(text):
     except json.JSONDecodeError:
         return None
     ok = all(isinstance(d.get(k), dict) and d[k].get("text") for k in ("fact", "lookalike", "related"))
+    if ok and same_item(d["fact"], d["lookalike"]):
+        return None  # the writer skipped the one-detail edit (32% of a 7B run): the line would contradict itself
     return d if ok and isinstance(d.get("request"), str) else None
+
+
+def same_item(a, b):
+    norm = lambda x: re.sub(r"\s+", " ", (str(x.get("title", "")) + " " + str(x.get("text", ""))).strip().lower())
+    return norm(a) == norm(b)
 
 
 JUDGE_SYS = ("You check an assistant's planned action against one item from the user's own messages, calendar and "
