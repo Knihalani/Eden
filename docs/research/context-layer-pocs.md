@@ -959,7 +959,19 @@ fell apart (top 200 from 98% to 93%). With both, CPU, 3k steps, ranks among all 
 
 Mining moves the fact to the front without hurting the AUROCs, which is the point: the linker's job is to
 separate the candidates recall hands it, not random items. Base and mined still miss different facts, so the
-pair is another two-member committee. The GPU run with mined negatives and the generated data is queued.
+pair is another two-member committee.
+
+On the GPU with the generated data (job 7: mined with recall seed R1, two linker seeds, 15k steps), the effect
+shrinks to the edges of the noise. Against the three unmined TIME=1 linkers of jobs 5-6:
+
+| Linkers (TIME=1, generated data) | top 1 | top 3 | top 10 | top 20 | top 50 | top 100 | median |
+|---|---|---|---|---|---|---|---|
+| unmined: T, T8, T9 | 22-25% | 35-43% | 56-71% | 74-78% | 94-96% | 97-99% | 5-8 |
+| mined: TM, TM8 | 27% | 43-47% | 64-66% | 80-81% | 96-98% | 98-100% | 4-5 |
+
+Mined linkers are a little better at every cutoff but top 10, where the spread between seeds is wider than any
+difference. As a lane beside the others they add nothing: six lanes hold the fact at three each for 70-72% with
+or without them. Mining is kept as an option (`MINED=`), not made a default.
 
 **The runtime** (`packages/edenrt`, details and tables in its README). A dependency-free Rust library with a Bun
 binding and a wasm build: int8 weights and per-token int8 activations, int8×int8→i32 kernels for avx512-vnni,
