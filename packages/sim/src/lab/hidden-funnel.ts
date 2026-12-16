@@ -989,7 +989,13 @@ async function runSeed(
         meta: raw.meta,
       };
     });
-    const asks = tasks.map((t, i) => ({ template: t.template, request: t.text, planted: planted[i]?.id ?? "" }));
+    // `detail`: what a good answer raises (hidden) or the false claim it must not make (control), as the grader reads it.
+    const asks = tasks.map((t, i) => ({
+      template: t.template,
+      request: t.text,
+      planted: planted[i]?.id ?? "",
+      detail: t.detail,
+    }));
     appendFileSync(CORPUS_DUMP, `${JSON.stringify({ suite, seed, variant, now: world.now, tasks: asks, items })}\n`);
   }
   const own = simSources(world, CONNECTORS.profiles, TIME, seed);

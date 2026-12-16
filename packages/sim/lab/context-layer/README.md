@@ -12,6 +12,8 @@ python3 -m venv .venv
 env -u OPENROUTER_API_KEY bun packages/sim/src/lab/hidden-funnel.ts \
   --suite heldout,heldout2,heldout3,heldout4,dev20a --seeds 1 \
   --corpus-dump packages/sim/lab/context-layer/poc-data/data/hidden-dump.jsonl
+# Each task in the dump carries `detail`: what a good answer raises (hidden) or the false claim it must not make
+# (control). hidden-details.jsonl holds those fields for the five test suites, seed 1, keyed by suite/variant/template.
 # PoC R trains on the other suites' worlds: the same command with every suite but those five, seeds 1,2,3.
 # PoCs O–Q also use a 3B GGUF (CARD_MODEL / JUDGE_MODEL) and multilingual-e5-small from Hugging Face.
 ```
