@@ -113,10 +113,12 @@ def target_days(request, now):
     # "the weekend of the 21st" names its own date: the date decides.
     if re.search(r"weekend of|wochenende vom|week-end du|fin de semana del", low):
         pass
-    elif "this weekend" in low or "weekend" in low or "wochenende" in low or "week-end" in low or "fin de semana" in low:
+    elif re.search(r"weekend|wochenende|week-end|fin de semana", low):
         sat = n + (5 - now.weekday()) % 7
+        if re.search(r"next weekend|nächstes wochenende|week-end prochain|próximo fin de semana", low):
+            sat += 7
         t.update({sat, sat + 1})
-    if "next week" in low or "nächste woche" in low or "semaine prochaine" in low or "próxima semana" in low:
+    if re.search(r"next week\b|nächste woche|semaine prochaine|próxima semana", low):
         mon = n + (7 - now.weekday())
         t.update(range(mon, mon + 7))
     for m in NTH_RE.finditer(request):
@@ -161,10 +163,9 @@ def _off(o, n):
     return f" #d{k}" if k <= 30 else " #later"
 
 
-def annotate(text, now, targets):
-    """Dates, ranges and weekdays replaced by offset, relation and span tokens."""
+def spans(text, now):
+    """[(start, end, first day, last day, kind)] for every date, range, weekday and until/by/after span in text."""
     n = now.toordinal()
-    out, pos = [], 0
     spans = []
     for m in RANGE_RE.finditer(text):
         if m.group(3):
@@ -208,7 +209,14 @@ def annotate(text, now, targets):
         else:
             spans.append((m.start(), m.end(), o, o, "day"))
     spans.sort()
-    for a, b, oa, ob, kind in spans:
+    return spans
+
+
+def annotate(text, now, targets):
+    """Dates, ranges and weekdays replaced by offset, relation and span tokens."""
+    n = now.toordinal()
+    out, pos = [], 0
+    for a, b, oa, ob, kind in spans(text, now):
         if a < pos:
             continue
         out.append(text[pos:a])
@@ -254,7 +262,7 @@ if __name__ == "__main__":
     for r in ["Book a table for me and Jamie on Thursday evening", "Schedule the send for next week",
               "Pay the invoice on the 28th", "Book flights to New York for 3-5 Nov",
               "Bitte buche für Freitag einen Tisch", "Réserve pour demain soir",
-              "find flights for the weekend of the 21st of november"]:
+              "find flights for the weekend of the 21st of november", "Book flights for next weekend"]:
         t = target_days(r, now)
         print(r, "->", sorted(dt.date.fromordinal(x).isoformat() for x in t))
     T = target_days("Book a table on Thursday", now)

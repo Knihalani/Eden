@@ -12,6 +12,7 @@ python3 -m venv .venv
 env -u OPENROUTER_API_KEY bun packages/sim/src/lab/hidden-funnel.ts \
   --suite heldout,heldout2,heldout3,heldout4,dev20a --seeds 1 \
   --corpus-dump packages/sim/lab/context-layer/poc-data/data/hidden-dump.jsonl
+# PoC R trains on the other suites' worlds: the same command with every suite but those five, seeds 1,2,3.
 # PoCs O–Q also use a 3B GGUF (CARD_MODEL / JUDGE_MODEL) and multilingual-e5-small from Hugging Face.
 ```
 
@@ -32,5 +33,10 @@ env -u OPENROUTER_API_KEY bun packages/sim/src/lab/hidden-funnel.ts \
 | `cards_local.py out.json` | P: implication cards from a local GGUF model; `CARD_MODEL`, `NEUTRAL=1`, `OTHERS` | 3B: ~1 h |
 | `cards_match.py cards.json hook_replay.json` | P: links cards to the agent's real acting call | ~1 min |
 | `judge_local.py out.json` | Q: a local model as screen or judge (P(yes) from logprobs); `JUDGE_MODEL` | ~10 min |
+| `spec_link.py train.jsonl test.jsonl out.json` | R: the from-scratch linker (cross-encoder); `DIM`, `LAYERS`, `STEPS`, `GEN`, `INIT`, `FILTER`, `TIME`, `AUX`, `PERMUTE`, `DROP`, `SAMPLE` | 3k steps: ~40 min; GPU for more |
+| `spec_recall.py train.jsonl test.jsonl out.json` | R: the from-scratch recall encoder (late interaction, identity tokens); `TIME` | 3k steps: ~20 min |
+| `spec_gen.py out.jsonl N` | R: a teacher writes requests, facts and minimal-pair look-alikes; `--label`, `--judge` (GPU, vLLM) | GPU |
+| `spec_pretrain.py out.pt maildir [train.jsonl]` | R: masked-word pretraining on Enron and Wikipedia for the linker's body (GPU) | GPU: ~3 h |
+| `spec_time.py` | R: dates to relations (offset, on/before/after the request's days, until/by/after spans) in eight languages; runs its own examples | instant |
 
 `poc-data/` is not committed.

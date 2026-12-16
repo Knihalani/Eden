@@ -33,7 +33,9 @@ Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|
      items. Off: in its first run it ranked worse, 66% vs 80% at top 50, as the user's own company links everyone),
      TIME (1: temporal awareness, spec_time.py), AUX (0.3: weight of the diff-supervision loss: on a fact and its
      look-alike, a token head must find the tokens where the two differ), DROP (0.05: item-token dropout),
-     PERMUTE (1: shuffle the numbering of shared-name symbols)
+     PERMUTE (1: shuffle the numbering of shared-name symbols), SAMPLE (group: each positive with its own negatives;
+     flat: random positives and negatives), TTA (1: at test time, the mean over this many renumberings of the
+     shared-name symbols), EVAL (comma-separated saved .pt files: skip training and score their mean)
 """
 
 import json
@@ -363,6 +365,8 @@ def main():
     print(f"encoded in {time.time() - t0:.0f}s", flush=True)
 
     model = Linker().to(DEVICE)
+    EVAL = [p for p in os.environ.get("EVAL", "").split(",") if p]
+    steps = 0 if EVAL else STEPS
     if os.environ.get("INIT"):
         # A spec_pretrain.py checkpoint: every weight but the decision head.
         state = {k: v for k, v in torch.load(os.environ["INIT"], map_location=DEVICE).items() if not k.startswith("head")}
@@ -374,7 +378,7 @@ def main():
     PER = 6  # pairs per group: the positive and up to 5 negatives, the hard ones always in
     aux = nn.Linear(DIM, 1).to(DEVICE)  # the diff-supervision token head; training only, never saved
     opt = torch.optim.AdamW(list(model.parameters()) + list(aux.parameters()), lr=LR, weight_decay=0.01)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=LR, total_steps=STEPS, pct_start=0.06)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=LR, total_steps=max(1, steps), pct_start=0.06)
     # Diff supervision: on a fact and its look-alike (Eden's control worlds, or minimal pairs written by the teacher),
     # the item tokens where the two differ are the ones that decide. A token head must find them.
     AUX = float(os.environ.get("AUX", "0.3"))
@@ -432,7 +436,7 @@ def main():
     allneg = [x for g in groups for x in g["neg"]]
     model.train()
     t0 = time.time()
-    for step in range(STEPS):
+    for step in range(steps):
         enc, y, gi = [], [], []
         if SAMPLE == "flat":
             # Run A's sampling: a quarter positives, the rest negatives from anywhere; binary loss only.
@@ -478,17 +482,42 @@ def main():
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         sched.step()
-        if step % 500 == 0 or step == STEPS - 1:
+        if step % 500 == 0 or step == steps - 1:
             print(f"step {step} loss {loss.item():.3f} {time.time() - t0:.0f}s", flush=True)
 
     model.eval()
 
+    TTA = int(os.environ.get("TTA", "1"))
+    members = [model]
+    if EVAL:
+        members = []
+        for path in EVAL:
+            m = Linker().to(DEVICE)
+            m.load_state_dict(torch.load(path, map_location=DEVICE))
+            members.append(m.eval())
+        print("scoring the mean of", len(members), "checkpoints", flush=True)
+
+    def renumber(e, k):
+        if k == 0:
+            return e
+        rng = random.Random(k)
+        perm = SYM[:]
+        rng.shuffle(perm)
+        remap = dict(zip(SYM, perm))
+        ids, seg = e
+        return [[remap.get(b[0], b[0])] if len(b) == 1 else b for b in ids], seg
+
     @torch.no_grad()
     def score(pairs):
-        out = []
-        for i in range(0, len(pairs), 256):
-            out.extend(torch.sigmoid(model(*batchify(pairs[i:i + 256]))).tolist())
-        return out
+        tot = np.zeros(len(pairs))
+        for k in range(TTA):
+            view = [renumber(e, k) for e in pairs] if k else pairs
+            for m in members:
+                out = []
+                for i in range(0, len(view), 256):
+                    out.extend(torch.sigmoid(m(*batchify(view[i:i + 256]))).tolist())
+                tot += np.array(out)
+        return (tot / (TTA * len(members))).tolist()
 
     t0 = time.time()
     s = score([encode(e[0], e[4], e[1], e[7]) for e in te])
