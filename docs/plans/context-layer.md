@@ -331,8 +331,8 @@ networks trained for one decision each, with no general language model on the de
 
 | Model | Job | Size | Cost on a CPU | Measured |
 |---|---|---|---|---|
-| Recall encoder | items encoded at ingest; every request scores every item (late interaction, identity tokens for people and days) | 8.8M params | ~1 ms per item at ingest; 4–18 ms per request over 1,500 items | 45% of hidden facts in its top 10, 69% in its top 50 |
-| Linker | reads (request, item) pairs with names and dates canonicalised to shared symbols | 14.4M params (~15 MB int8) | under 1 ms per pair on a GPU, 2–6 ms on one CPU core | 51% top 10, 92% top 50, 95% top 100 when scanning all items |
+| Recall encoder | items encoded at ingest; every request scores every item (late interaction, identity tokens for people and days) | 8.8M params (9.2 MB int8) | 0.7 ms per item at ingest, 3.3 ms per request over 1,500 items (edenrt, one core) | 45% of hidden facts in its top 10, 69% in its top 50 |
+| Linker | reads (request, item) pairs with names and dates canonicalised to shared symbols | 14.4M params (14.9 MB int8) | 1.4 ms per pair on one core, 0.35 ms on four (edenrt) | 51% top 10, 92% top 50, 95% top 100 when scanning all items |
 | Keys | names, aliases, dates | none | lookups | as PoC O |
 
 Joined, they hold the hidden fact for **99% of test tasks at 50 candidates per lane (92% at 20)**, and 100% on the
@@ -343,6 +343,22 @@ decides, and the device holds no model larger than ~15 MB.
 
 What decided the shape: bigger networks and longer training made results worse, because they memorise the
 templates. Varied training data raised every measure. Three hours of masked-word pretraining added little.
+
+**The runtime (`packages/edenrt`).** Both models run in Eden's own inference library, a dependency-free Rust crate
+(native library, WebAssembly, Bun binding). It uses int8 weights and activations, picks its kernels at runtime
+(AVX-512 VNNI down to SSE4.1; NEON and wasm SIMD build), memory-maps its model files, and is 1.2 MB as a library
+or 286 KB as wasm. Against PyTorch on the same CPU it is 3.6× faster per pair on one core and 8× faster on four.
+It holds 19 MB resident instead of 420 MB and loads in 0.1 ms instead of ~150 ms, with AUROC within 0.001 of
+fp32. A linker pass over all 1,500 items of a world takes ~0.6 s on four cores. Over the recall encoder's top 200
+it takes ~70 ms, so the full pipeline runs inside a tool-call hook's budget. Two gaps remain before Eden ships it:
+- **Tokenisation is still in the Python trainers.** Canonicalisation, hashing and the temporal relations must
+  be ported to TypeScript or Rust.
+- **The recall store is uncompressed.** It keeps 128 int8 values per token, ~8.6 KB per item and 860 MB per 100k
+  items.
+
+**Committees.** Tiny models trained from different starts miss different facts. The best of three recall encoders
+finds 85% of facts in its top 50, against 55–61% for any one. At an equal candidate budget the three still win by
+~8 points, for a few milliseconds more.
 
 **Without a screen model** (a phone, or a developer who opts out), the same path runs with candidates ordered by
 key strength and capped by the token budget. That is fast, but recall then depends on the cap.

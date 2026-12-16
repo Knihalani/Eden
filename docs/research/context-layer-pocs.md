@@ -835,6 +835,24 @@ merged lanes and reciprocal-rank fusion. `spec_link.py` does the same for linker
 test-time averaging over renumbered name symbols (`TTA`). Five-member recall and three-member linker committees,
 trained with the generated data, are queued on the GPU.
 
+**The runtime** (`packages/edenrt`, details and tables in its README). A dependency-free Rust library with a Bun
+binding and a wasm build: int8 weights and per-token int8 activations, int8×int8→i32 kernels for avx512-vnni,
+avx-vnni, avx2 and sse4.1 chosen at runtime, fused LayerNorm/quantise/GEMM, a CLS-only last layer, and mmap'd
+`.edrt` files. On this 4-vCPU Xeon, with nothing else running (re-checked independently):
+
+| | edenrt, 1 core | edenrt, 4 cores | PyTorch fp32, best |
+|---|---|---|---|
+| Linker, ms per pair (81 tokens) | 1.37 | 0.38 | 5.1 / 2.1 |
+| Recall, ms per item at ingest | 0.64 | 0.17 | 2.0 / 1.0 |
+| Recall, ms per request over 1,507 items | 3.1 | 1.2 | 27 / 11 |
+| Resident memory | 19 MB (linker) | 21 MB | 420 MB |
+| Load | 0.1 ms | | ~150 ms |
+
+Parity: on the test pairs, logit Pearson 0.99999 and AUROC within 0.001 of fp32. On a recall encoder trained with
+the current code (TIME=1), top 10 is 31% vs 32% and top 50 is equal, with the planted fact's rank moving by 3.4 on
+average. The AVX2 path, the floor on any x86 laptop of the last decade, runs at 3.9 ms per pair. The scalar
+fallback is 55 ms per pair, and NEON is compile-checked but has not run on ARM hardware.
+
 ## Not run here, and why
 
 Two mechanisms were left for phase 5 (local mode) instead of being run here. Both need the agent's own model
