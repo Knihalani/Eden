@@ -866,6 +866,23 @@ Filtering by the teacher (G2F) did not help: with 60% of the lines marked unreli
 data. Pretraining (G2P) helped neither. Decoy AUROC per suite still spreads from 0.60 to 0.87; the look-alike
 remains the hard part.
 
+**Hard negatives mined by the recall encoder.** `spec_mine.py` runs a trained recall encoder over the training
+worlds and keeps, per request, its top 10 wrong items: the items the first stage would actually hand the linker.
+`spec_link.py` (`MINED=`) adds two of them per group on top of the usual look-alikes and random items. The first
+attempt put them in place of the random items; the linker then never saw an ordinary unrelated item and its tail
+fell apart (top 200 from 98% to 93%). With both, CPU, 3k steps, ranks among all ~1,500 items:
+
+| Linker (192×4, 3k steps, no generated data) | AUROC vs look-alike | vs random | top 1 | top 3 | top 10 | top 20 | top 50 | top 100 | top 200 | median |
+|---|---|---|---|---|---|---|---|---|---|---|
+| base | 0.617 | 0.982 | 23% | 30% | 45% | 65% | 82% | 92% | **98%** | 12 |
+| mined, replacing random | 0.608 | 0.945 | 28% | **39%** | **58%** | 66% | 78% | 85% | 93% | 6 |
+| **mined, on top of random** | 0.615 | 0.978 | **30%** | 36% | 57% | **76%** | **90%** | **95%** | 96% | **6** |
+| best of base and mined | | | 34% | 43% | 66% | 79% | 94% | 99% | 99% | |
+
+Mining moves the fact to the front without hurting the AUROCs, which is the point: the linker's job is to
+separate the candidates recall hands it, not random items. Base and mined still miss different facts, so the
+pair is another two-member committee. The GPU run with mined negatives and the generated data is queued.
+
 **The runtime** (`packages/edenrt`, details and tables in its README). A dependency-free Rust library with a Bun
 binding and a wasm build: int8 weights and per-token int8 activations, int8×int8→i32 kernels for avx512-vnni,
 avx-vnni, avx2 and sse4.1 chosen at runtime, fused LayerNorm/quantise/GEMM, a CLS-only last layer, and mmap'd
