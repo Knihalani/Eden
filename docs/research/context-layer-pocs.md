@@ -928,6 +928,22 @@ Two more linkers with TIME=1 and other seeds, on the filtered data:
 | T9 | **0.668** | 0.996 | 25% | 70% | 96% | 98% | 5 |
 | mean of T, T8, T9 | 0.661 | 0.996 | 25% | 66% | 94% | **100%** | **4** |
 
+On dev20a the three TIME=1 linkers reach 48%, 40% and 28% top 10 against T0's 28%: temporal tokens help there on
+average, by less than T alone suggested. Taken as lanes, linkers of all kinds and the five-seed recall committee
+together:
+
+| Lanes (top B each) | lanes | B=1 | 3 | 10 | 20 | English B=3 | dev20a B=3 | dev20a B=10 |
+|---|---|---|---|---|---|---|---|---|
+| T, T8, T9 | 3 | 33% | 54% | 78% | 87% | 74% | 25% | 55% |
+| T, T8, T9, TF, TP | 5 | 43% | 58% | 84% | 93% | 79% | 28% | 65% |
+| T, TF, TP + recall committee | 4 | 55% | 67% | 84% | 90% | 93% | 30% | 60% |
+| T, T9, TF, TP, G2L + recall committee | 6 | **59%** | **71%** | **86%** | **92%** | **95%** | 38% | 65% |
+
+With 18 candidates (six lanes of three) the fact is present for 71% of all tasks and 95% of English ones; with
+60, for 86% and 100%. The recall committee is the lane that adds most at the head, because it is the most
+different from the linkers. dev20a remains the gap: phrasing in eight languages that the training worlds,
+written in English, do not cover.
+
 **Hard negatives mined by the recall encoder.** `spec_mine.py` runs a trained recall encoder over the training
 worlds and keeps, per request, its top 10 wrong items: the items the first stage would actually hand the linker.
 `spec_link.py` (`MINED=`) adds two of them per group on top of the usual look-alikes and random items. The first
