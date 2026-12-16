@@ -881,8 +881,9 @@ sampling. Each other run switches one thing off or changes it. Ranks are among a
 | E3 | mean score of T, TA0, TP | 0.650 | 0.995 | 28% | 46% | 68% | 80% | 95% | 99% | **4** |
 | G2L (job 4) | | 0.673 | 0.997 | 24% | 40% | 60% | 73% | 94% | 99% | 7 |
 
-Temporal tokens are the largest single gain so far on the linker: top 10 rises from 62% to 71%. Nearly all of it
-is in dev20a, the natural multilingual suite, where top 10 goes from 28% to 48% (G2L: 23%). There the requests
+Temporal tokens look like the largest single gain on the linker: top 10 rises from 62% to 71%. Job 6 qualifies
+this. Two more TIME=1 runs with other seeds (on data without the identical look-alikes) reach 56% and 70%, so seed
+alone moves top 10 by 15 points and one T0 run is not enough to settle it. Nearly all of T's gain is in dev20a, the natural multilingual suite, where top 10 goes from 28% to 48% (G2L: 23%). There the requests
 say "Thursday", "end of the week" or "the 28th", and only the date relations tie them to the item. The AUROC
 against the look-alike moves the other way (0.638 vs 0.660), so temporal tokens help find the fact but not
 separate it from a one-detail edit. Averaging member scores (E3) improves the head (top 3 46%) but not top 10;
@@ -901,6 +902,31 @@ score does:
 
 Five lanes at B=10 is 50 candidates, at which T alone already holds 96%. The gain is at the head: with three
 candidates per lane (15 in all) the fact is present for 68% of tasks, and for 93% of English ones.
+
+**Seeds and committees on the GPU (job 6).** Five recall encoders, TIME=1, trained on the generated data as well
+as Eden's worlds (identical look-alikes dropped: 3,811 lines), differing only in seed, plus one with TIME=0:
+
+| Recall run | top 1 | top 10 | top 20 | top 50 | top 100 | median |
+|---|---|---|---|---|---|---|
+| R1-R5 (range) | 22-28% | 40-44% | 51-56% | 61-70% | 71-78% | 13-20 |
+| R0t (TIME=0) | 21% | 36% | 45% | 58% | 65% | 24 |
+| three seeds, reciprocal-rank fusion | | 45% | 61% | 73% | 83% | 16 |
+| **five seeds, reciprocal-rank fusion** | | 46% | 54% | **74%** | **87%** | 13 |
+| five seeds, lanes (top K/5 each) | | 41% | 49% | 61% | 74% | |
+
+The generated data lifts a single encoder from a median of ~35 (CPU, Eden worlds only) to 13-20, and TIME=1
+beats TIME=0 here by a clear margin (top 100 71-78% across five seeds against 65%). Reciprocal-rank fusion
+beats both the best member and lanes at every budget from 20 up, as it did on device; five members hold 87% at
+100 candidates.
+
+Two more linkers with TIME=1 and other seeds, on the filtered data:
+
+| Linker | AUROC vs look-alike | vs random | top 1 | top 10 | top 50 | top 100 | median |
+|---|---|---|---|---|---|---|---|
+| T (job 5) | 0.638 | 0.993 | 22% | 71% | 96% | 97% | 5 |
+| T8 | 0.657 | 0.995 | 24% | 56% | 94% | 99% | 8 |
+| T9 | **0.668** | 0.996 | 25% | 70% | 96% | 98% | 5 |
+| mean of T, T8, T9 | 0.661 | 0.996 | 25% | 66% | 94% | **100%** | **4** |
 
 **Hard negatives mined by the recall encoder.** `spec_mine.py` runs a trained recall encoder over the training
 worlds and keeps, per request, its top 10 wrong items: the items the first stage would actually hand the linker.
