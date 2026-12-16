@@ -3,6 +3,8 @@
  *
  * Inputs are already tokenised: a token is a bag of hash ids (spec_link.ids / spec_recall.tokenize produce them),
  * with a segment (linker: 0 request, 1 item) or a type and an identity seed (recall: crc32 of the identity key).
+ * tokenize.ts builds them from text, exactly as the Python code does: linkInput(request, item, nowMs) is a LinkSeq,
+ * recallInput(text, nowMs, isRequest) / recallItemInput(item, nowMs) are RecToken sequences.
  *
  *   const linker = EdenModel.load("link.edrt");
  *   const p = linker.linkScores([{ bags, segs }]); // P(the item changes how the request should be done)
@@ -10,6 +12,20 @@
 import { dlopen, FFIType, CString, suffix, type Pointer } from "bun:ffi";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
+export {
+  crc32,
+  linkInput,
+  linkInputs,
+  linkTokens,
+  recallInput,
+  recallItemInput,
+  recallItemText,
+  REC_TYPES,
+  type Item,
+  type RecTokenKeyed,
+  type TokenizeOptions,
+} from "./tokenize";
 
 /** One linker sequence: [cls] request [sep] item, one bag of hash ids and one segment (0 or 1) per token. */
 export interface LinkSeq {
@@ -28,6 +44,12 @@ export interface RecToken {
 export interface Store {
   vecs: Int8Array;
   scales: Float32Array;
+  offsets: Uint32Array;
+}
+
+/** The compressed store: each item's distinct nearest centroids (u16 codes), items back to back. */
+export interface CodeStore {
+  codes: Uint16Array;
   offsets: Uint32Array;
 }
 
@@ -124,6 +146,16 @@ const symbols = {
       FFIType.u32,
       FFIType.ptr,
     ],
+    returns: FFIType.i32,
+  },
+  edenrt_codebook_size: { args: [FFIType.ptr], returns: FFIType.u32 },
+  edenrt_assign_codes: {
+    args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.u32, FFIType.ptr],
+    returns: FFIType.i32,
+  },
+  edenrt_compact_codes: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.u64 },
+  edenrt_maxsim_codes: {
+    args: [FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.u32, FFIType.ptr],
     returns: FFIType.i32,
   },
 } as const;
@@ -363,6 +395,34 @@ export class EdenModel {
     this.#check(
       this.#lib.edenrt_maxsim_all(this.#ptr(), request, tq, store.vecs, store.scales, store.offsets, n, threads, out),
     );
+    return out;
+  }
+
+  /** Centroids in the model file's codebook (0: the file has none, so no compressed store). */
+  get codebookSize(): number {
+    return this.#lib.edenrt_codebook_size(this.#ptr());
+  }
+
+  /** Compresses a store (from encodeItems): each item keeps the distinct centroids nearest its tokens. */
+  compress(store: Store, threads = 1): CodeStore {
+    const n = store.offsets.length - 1;
+    const nTok = store.scales.length;
+    const codes = new Uint16Array(Math.max(1, nTok));
+    const offsets = new Uint32Array(store.offsets);
+    if (n <= 0 || nTok === 0) return { codes: codes.subarray(0, 0), offsets };
+    this.#check(this.#lib.edenrt_assign_codes(this.#ptr(), store.vecs, store.scales, nTok, threads, codes));
+    const kept = Number(this.#lib.edenrt_compact_codes(codes, offsets, n));
+    return { codes: codes.slice(0, kept), offsets };
+  }
+
+  /** MaxSim of a request (from encodeRequest) against every item of a compressed store. */
+  maxsimCodes(request: Float32Array, store: CodeStore, threads = 1): Float32Array {
+    const n = store.offsets.length - 1;
+    const out = new Float32Array(Math.max(0, n));
+    if (n <= 0) return out;
+    const tq = request.length / this.info.dim;
+    const codes = store.codes.length ? store.codes : new Uint16Array(1);
+    this.#check(this.#lib.edenrt_maxsim_codes(this.#ptr(), request, tq, codes, store.offsets, n, threads, out));
     return out;
   }
 

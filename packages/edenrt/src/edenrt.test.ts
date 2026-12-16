@@ -274,4 +274,39 @@ describe.skipIf(!haveLib)("edenrt", () => {
       expect(Math.abs(got[i]! - s)).toBeLessThan(0.02 * tq);
     });
   });
+
+  test("recall: the compressed store follows MaxSim (needs a model file with a codebook)", () => {
+    const r = rng(11);
+    const items = Array.from({ length: 60 }, (_, i) => recSeq(r, 4 + ((i * 7) % 50)));
+    const store = recall.encodeItems(items, 2);
+    if (recall.codebookSize === 0) {
+      expect(() => recall.compress(store)).toThrow(/codebook/);
+      return;
+    }
+    const cs = recall.compress(store, 2);
+    expect(cs.offsets.length).toBe(61);
+    expect(cs.codes.length).toBeLessThanOrEqual(store.scales.length);
+    for (let i = 0; i < 60; i++) {
+      const c = cs.codes.subarray(cs.offsets[i]!, cs.offsets[i + 1]!);
+      for (let j = 1; j < c.length; j++) expect(c[j]!).toBeGreaterThan(c[j - 1]!); // distinct, sorted
+      for (const x of c) expect(x).toBeLessThan(recall.codebookSize);
+    }
+    const req = recall.encodeRequest(recSeq(r, 12));
+    const exact = recall.maxsimAll(req, store);
+    const coded = recall.maxsimCodes(req, cs, 3);
+    expect([...recall.maxsimCodes(req, cs, 1)]).toEqual([...coded]);
+    const mean = (a: Float32Array) => a.reduce((x, y) => x + y, 0) / a.length;
+    const [ma, mb] = [mean(exact), mean(coded)];
+    let sab = 0,
+      saa = 0,
+      sbb = 0;
+    for (let i = 0; i < 60; i++) {
+      sab += (exact[i]! - ma) * (coded[i]! - mb);
+      saa += (exact[i]! - ma) ** 2;
+      sbb += (coded[i]! - mb) ** 2;
+    }
+    // Random token bags are far from the real items the centroids were fit on, so agreement is loose here
+    // (0.66 with the test-world encoder); on real items the ranks match, see README "Compressed recall store".
+    expect(sab / Math.sqrt(saa * sbb)).toBeGreaterThan(0.5);
+  });
 });
