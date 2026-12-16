@@ -4,10 +4,10 @@
  *   request: recall tokens -> request vectors -> MaxSim over every item -> top K -> linker over those K -> order
  *
  *   bun packages/edenrt/tools/pipeline-bench.ts LINK.edrt REC.edrt[,REC2.edrt...] TEST_DUMP.jsonl [--top 200]
- *     [--threads 4] [--link-time 0|1] [--rec-time 0|1[,0|1...]]
+ *     [--threads 4] [--fuse turns|rrf] [--link-time 0|1] [--rec-time 0|1[,0|1...]]
  *
  * Several recall models form a committee: the candidates are their orders taken in turn (first of each, then second
- * of each, ...) until K distinct items. `--link-time` / `--rec-time` must match the TIME each model was trained with
+ * of each, ...) until K distinct items, or with `--fuse rrf` ordered by reciprocal-rank fusion. `--link-time` / `--rec-time` must match the TIME each model was trained with
  * (one value for all recall models, or one per model). Prints JSON: where the planted fact
  * lands (recall's top K, then the linker's order of those K) and the time of each step.
  */
@@ -37,6 +37,7 @@ if (!linkPath || !recPath || !dumpPath) {
 }
 const TOP = flag("--top", 200);
 const THREADS = flag("--threads", 4);
+const FUSE = args.includes("--fuse") ? args[args.indexOf("--fuse") + 1] : "turns";
 const linkOpts = { time: flag("--link-time", 1) === 1 };
 const recPaths = recPath.split(",");
 const recTimesArg = args.includes("--rec-time") ? args[args.indexOf("--rec-time") + 1]!.split(",") : ["1"];
@@ -95,7 +96,12 @@ for (const w of worlds) {
       return [...s.keys()].sort((x, y) => s[y]! - s[x]! || x - y);
     });
     // Members' orders taken in turn, without repeats.
-    const merged = [...new Set(w.items.flatMap((_, r) => orders.map((o) => o[r]!)))];
+    let merged: number[];
+    if (FUSE === "rrf") {
+      const fused = new Float64Array(w.items.length);
+      for (const o of orders) o.forEach((i, r) => (fused[i] += 1 / (60 + r)));
+      merged = [...fused.keys()].sort((x, y) => fused[y]! - fused[x]! || x - y);
+    } else merged = [...new Set(w.items.flatMap((_, r) => orders.map((o) => o[r]!)))];
     recallRanks.push(merged.indexOf(f) + 1);
     const top = merged.slice(0, TOP);
     a = ms();
