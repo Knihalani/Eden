@@ -18,7 +18,7 @@ public sets). Numbers are what the scripts printed; where a metric is a proxy, i
 | O | Can request-time lookups with no model reach the facts similarity misses? | Partly. Keys built at ingest (names, aliases, dates, action classes) lift reach from 49.5% (similarity top 10) to 71% (87–93% in three of five worlds), at ~115 candidates. The rest needs meaning at ingest |
 | P | Can a small on-device model write Eden's implication cards? | Not at 1.5B: it copies the prompt's example into most cards, and 2.1% of planted facts get a card whose actions meet the request's. At 3B with a neutral example: 65% of facts carded; cards plus keys reach 79% of hidden facts (91% on English worlds) with no model on the request path. The action vocabulary must rank, not gate |
 | Q | Can a small on-device model be the judge? | It can screen, not judge. At 3B it drops unrelated items (AUROC 0.95; 10% pass at 90% recall) but cannot tell a fact from its look-alike (0.67). 0.5B and 1.5B are near chance. The decision belongs to the agent's own model |
-| R | Can a model trained from scratch for one decision replace the device LLM? | Yes for recall, not yet for the final pick. A 14M-parameter linker (CPU, 1 hour, Eden's training worlds only) puts the hidden fact in its top 50 of ~1,500 items for 80% of tasks. With PoC O's keys that is 95.9% (99.0% at its top 100, 100% on English worlds), with no generative model. Against look-alikes it is still weak (AUROC 0.63; 3B: 0.67) at 2.4 ms per pair vs ~2 s. GPU runs with teacher-written minimal pairs: below |
+| R | Can models trained from scratch, one per decision, replace the device LLM? | For recall, yes. A 14M linker and an 8.8M recall encoder, trained on Eden's training worlds plus 11.7k lines written by an open 7B, with name/alias/date lookups, hold the hidden fact for **99% of test tasks at 50 candidates per lane (92% at 20; 100% of English-world tasks at 50)**, with no generative model on the device: under 1 ms per pair and 4-18 ms per request to scan every item. For the final pick, not yet: against look-alikes they reach 0.66-0.67 (3B 0.67; open 14B 0.84). Bigger models and longer training overfit; varied data is the lever |
 | I | Is a model's closed-book guess a better query than the question? | Slightly better for finding evidence (+2.8 points; preferences +11), worse for answering (47% → 39% with a 1.5B reader), and the guess's confidence cannot time injection. Not on the critical path |
 | L | Is injecting the predicted next read worth it? | No. Prefetch on every cue costs 27% more on host hooks (injections are permanent) and 5% more on the proxy. Only a unique `find_file` hit (54% right) pays, and only on the proxy: +0.1%. Prediction should warm Eden's caches, not the window |
 | A | How much of a long history's evidence fits a small compiled window? | On LongMemEval-S (104k-token histories), a 2,048-token window compiled for the question holds 94% of the evidence. The latest 2,048 tokens hold 3% |
@@ -723,6 +723,41 @@ lines in 53 minutes and agreed with the writer (fact yes > 0.5 and look-alike < 
   to build on.
 - **Still not the 14B.** 0.67 against look-alikes vs the 14B's 0.84. The data the 7B writes is not sharp enough
   to teach the one detail that flips a fact; the pretraining run (job 3) tests the other half, learning to read.
+
+**Pretraining to read** (GPU job 3). The same 14.4M network (27M with the masked-word head), pretrained 3 hours on
+the T4 by masked-word prediction over 300,000 Enron mails, 105,000 Wikipedia articles in 7 languages and the
+training worlds' items (915k windows; 38k steps of batch 128, the step-30k checkpoint used). The loss stays noisy
+around 5.5–7 of a 65k-way hashed target: it learned something, far from fluency. Then fine-tuned as BH:
+
+| Run | AUROC vs look-alike | vs random | top 1 | top 10 | top 50 | top 100 | median |
+|---|---|---|---|---|---|---|---|
+| BH (no pretraining) | 0.67 | 0.98 | 20% | 52% | 89% | 94% | 10 |
+| **P** (pretrained + generated) | 0.66 | **0.98** | 19% | 51% | **92%** | **95%** | 10 |
+| P0 (pretrained, Eden only) | 0.57 | 0.95 | 8% | 32% | 61% | 78% | 26 |
+
+Pretraining this short does not teach the look-alike (0.66). It helps recall a little when the generated data is
+there, and nothing without it.
+
+**R2 with generated data.** The recall encoder trained on the same generated lines (R) reaches **45% in its top
+10 and 69% in its top 50** (median 15), against 27% and 52% without them (R0). It scores all ~1,500 items in
+4 ms on the GPU's host and 6–18 ms on this CPU.
+
+**Everything together.** The ranks of each test task under each model (Devin's table), joined with PoC O's key
+lanes. "Keys" = names, aliases and dates only: dictionary lookups, no model.
+
+| Cutoff per lane | linker P alone | P ∪ encoder R | P ∪ keys | **P ∪ R ∪ keys** | English worlds, P ∪ R ∪ all lanes |
+|---|---|---|---|---|---|
+| top 3 | 29.9% | 50.5% | 64.9% | 76.3% | – |
+| top 10 | 50.5% | 69.1% | 75.3% | 85.6% | – |
+| top 20 | 69.1% | 82.5% | 85.6% | **91.8%** | 98.2% |
+| top 50 | 91.8% | 93.8% | 97.9% | **99.0%** | **100%** |
+
+Three linkers trained differently (A, BH, P), each taking its own top 20, hold 90.7% of the facts; their top 100s
+hold all 97. Per candidate this is no better than one linker's larger cutoff (P's top 50: 91.8%), so one linker
+plus the encoder and the keys is the efficient shape.
+
+The one fact still missed at 50 is "gulf-expo-air-tickets", an Arabic-context travel request whose fact the
+linkers rank 57, 441 and 1,033: the multilingual case again.
 
 **A failed variant: a person → organisation directory.** Built at ingest from mail headers, signatures, titles and
 CRM records, it marks the organisation of a person the request names wherever an item mentions it (`DIR=1`). Same
