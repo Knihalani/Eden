@@ -96,7 +96,8 @@ class MLM(nn.Module):
         B, T = seg.shape
         x = m.emb(flat, off).view(B, T, L.DIM) + m.pos.weight[:T][None] + m.seg(seg)
         x = m.enc(x, src_key_padding_mask=~mask)
-        return self.out(m.norm(x))
+        return m.norm(x)  # hidden states; logits are taken only at masked positions (a 65k-way softmax everywhere
+        # would be a ~6 GB tensor at batch 128)
 
 
 def main():
@@ -138,8 +139,10 @@ def main():
         T = seg.shape[1]
         y = torch.tensor([t + [-100] * (T - len(t)) for t in targets], device=L.DEVICE)
         with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=L.DEVICE == "cuda"):
-            logits = model(flat, off, seg, mask)
-            loss = F.cross_entropy(logits.view(-1, L.BUCKETS).float(), y.view(-1), ignore_index=-100)
+            hid = model(flat, off, seg, mask)
+            sel = y != -100
+            logits = model.out(hid[sel])
+            loss = F.cross_entropy(logits.float(), y[sel])
         opt.zero_grad()
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
