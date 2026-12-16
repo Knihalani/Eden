@@ -159,6 +159,8 @@ pub struct Model {
     head_w: &'static [f32],
     head_b: f32,
     out: Option<QLin>,
+    /// Recall: the centroids of the compressed store, when the file has them.
+    pub codebook: Option<Codebook>,
     pool: Mutex<Vec<Scratch>>,
     /// Last field: dropped after every slice above that points into it.
     _bytes: Bytes,
@@ -289,6 +291,17 @@ impl Model {
                 Some(ts.lin("out", d, d)?)
             } else {
                 None
+            },
+            codebook: match map.get("codebook") {
+                Some(t) if kind == Kind::Recall && t.shape.len() == 2 && t.shape[1] == d => {
+                    let k = t.shape[0];
+                    if k == 0 || k > 65_536 {
+                        return Err("codebook: 1..=65536 centroids".into());
+                    }
+                    Some(Codebook::new(ts.get::<f32>("codebook", DType::F32, &[k, d])?, d))
+                }
+                Some(_) => return Err("codebook: expected F32 [k, dim] in a recall model".into()),
+                None => None,
             },
             pool: Mutex::new(Vec::new()),
             _bytes: bytes,
@@ -793,6 +806,120 @@ unsafe fn maxsim_fwd<K: Kern>(rq: &PackedRequest, st: &Store, i0: usize, i1: usi
     }
 }
 
+// ------------------------------------------------------------------------------------------------ compressed store
+
+/// Centroids for the compressed recall store. An item keeps, for each distinct centroid nearest to one of its
+/// tokens, that centroid's index (u16): two tokens on the same centroid score identically under MaxSim, so the
+/// store is a short sorted list of codes per item. Scoring a request first fills a table of request-token x
+/// centroid similarities; each item is then a gather and a max.
+pub struct Codebook {
+    pub k: usize,
+    /// The centroids packed as weights, to assign codes (each token against every centroid).
+    packed: PackedRequest,
+    /// The centroids as s8 rows with scales, to build a request's table (every centroid against the request).
+    q: Vec<i8>,
+    s: Vec<f32>,
+}
+
+impl Codebook {
+    pub fn new(c: &[f32], dim: usize) -> Codebook {
+        let k = c.len() / dim;
+        let mut q = vec![0i8; k * dim];
+        let mut s = vec![0f32; k];
+        for i in 0..k {
+            s[i] = kern::quant_s8(&c[i * dim..(i + 1) * dim], &mut q[i * dim..(i + 1) * dim]);
+        }
+        Codebook {
+            k,
+            packed: PackedRequest::new(c, dim),
+            q,
+            s,
+        }
+    }
+}
+
+/// For tokens `t0..t1` of the store: the index of the most similar centroid.
+#[inline(always)]
+unsafe fn assign_fwd<K: Kern>(cb: &Codebook, st: &Store, t0: usize, t1: usize, acc: &mut [i32], codes: &mut [u16]) {
+    let p = &cb.packed;
+    let (d, w) = (p.dim, p.nb * 16);
+    let cf: Vec<f32> = p.comp[..w]
+        .iter()
+        .map(|&c| if K::OFFSET { c as f32 } else { 0.0 })
+        .collect();
+    let vecs = st.vecs.as_ptr() as *const u8;
+    let mut t = t0;
+    while t < t1 {
+        let mm = K::MR.min(t1 - t);
+        K::dot::<true>(vecs.add(t * d), d, mm, p.w.as_ptr(), d, 0, p.nb, acc.as_mut_ptr(), w);
+        for r in 0..mm {
+            let row = &acc[r * w..(r + 1) * w];
+            let (mut best, mut arg) = (f32::NEG_INFINITY, 0usize);
+            for c in 0..p.tq {
+                let v = (row[c] as f32 - cf[c]) * p.scale[c];
+                if v > best {
+                    best = v;
+                    arg = c;
+                }
+            }
+            codes[t + r - t0] = arg as u16;
+        }
+        t += mm;
+    }
+}
+
+/// table[c * w + j] = similarity of centroid c and request token j (w = the request's padded width).
+#[inline(always)]
+unsafe fn table_fwd<K: Kern>(rq: &PackedRequest, cb: &Codebook, acc: &mut [i32], table: &mut [f32]) {
+    let (d, w) = (rq.dim, rq.nb * 16);
+    let cf: Vec<f32> = rq.comp[..w]
+        .iter()
+        .map(|&c| if K::OFFSET { c as f32 } else { 0.0 })
+        .collect();
+    let vecs = cb.q.as_ptr() as *const u8;
+    let mut t = 0;
+    while t < cb.k {
+        let mm = K::MR.min(cb.k - t);
+        K::dot::<true>(vecs.add(t * d), d, mm, rq.w.as_ptr(), d, 0, rq.nb, acc.as_mut_ptr(), w);
+        for r in 0..mm {
+            let sd = cb.s[t + r];
+            let row = &acc[r * w..(r + 1) * w];
+            let dst = &mut table[(t + r) * w..(t + r + 1) * w];
+            for c in 0..w {
+                dst[c] = (row[c] as f32 - cf[c]) * sd * rq.scale[c];
+            }
+        }
+        t += mm;
+    }
+}
+
+/// MaxSim from the table for items `i0..i1` of a code store.
+#[inline(always)]
+#[allow(clippy::extra_unused_type_parameters)] // one copy per ISA entry, compiled with its features
+unsafe fn codes_fwd<K: Kern>(
+    table: &[f32],
+    w: usize,
+    tq: usize,
+    codes: &[u16],
+    offs: &[u32],
+    i0: usize,
+    i1: usize,
+    out: &mut [f32],
+) {
+    let mut best = vec![0f32; w];
+    for i in i0..i1 {
+        let (a, b) = (offs[i] as usize, offs[i + 1] as usize);
+        best.fill(f32::NEG_INFINITY);
+        for &c in &codes[a..b] {
+            let row = &table[c as usize * w..(c as usize + 1) * w];
+            for j in 0..w {
+                best[j] = if row[j] > best[j] { row[j] } else { best[j] };
+            }
+        }
+        out[i - i0] = if b > a { best[..tq].iter().sum() } else { 0.0 };
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ ISA entry points
 
 type LinkFn = unsafe fn(&Model, &LinkSeq, &mut Scratch) -> f32;
@@ -814,6 +941,19 @@ macro_rules! isa_entries {
             $(#[target_feature(enable = $feat)])?
             pub unsafe fn maxsim(r: &PackedRequest, st: &Store, i0: usize, i1: usize, acc: &mut [i32], out: &mut [f32]) {
                 maxsim_fwd::<$K>(r, st, i0, i1, acc, out)
+            }
+            $(#[target_feature(enable = $feat)])?
+            pub unsafe fn assign(cb: &Codebook, st: &Store, t0: usize, t1: usize, acc: &mut [i32], codes: &mut [u16]) {
+                assign_fwd::<$K>(cb, st, t0, t1, acc, codes)
+            }
+            $(#[target_feature(enable = $feat)])?
+            pub unsafe fn table(rq: &PackedRequest, cb: &Codebook, acc: &mut [i32], table: &mut [f32]) {
+                table_fwd::<$K>(rq, cb, acc, table)
+            }
+            $(#[target_feature(enable = $feat)])?
+            #[allow(clippy::too_many_arguments)]
+            pub unsafe fn codes(table: &[f32], w: usize, tq: usize, codes: &[u16], offs: &[u32], i0: usize, i1: usize, out: &mut [f32]) {
+                codes_fwd::<$K>(table, w, tq, codes, offs, i0, i1, out)
             }
         }
     };
@@ -838,6 +978,43 @@ isa_entries!(e_neon, kern::Neon, "neon");
 isa_entries!(e_neondot, kern::NeonDot, "neon,dotprod");
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 isa_entries!(e_wasm, kern::Wasm);
+
+type AssignFn = unsafe fn(&Codebook, &Store, usize, usize, &mut [i32], &mut [u16]);
+type TableFn = unsafe fn(&PackedRequest, &Codebook, &mut [i32], &mut [f32]);
+type CodesFn = unsafe fn(&[f32], usize, usize, &[u16], &[u32], usize, usize, &mut [f32]);
+
+macro_rules! code_entries {
+    ($isa:expr, $($pat:pat => $md:ident),*) => {
+        match $isa {
+            $($pat => ($md::assign as AssignFn, $md::table as TableFn, $md::codes as CodesFn),)*
+            _ => (e_scalar::assign as AssignFn, e_scalar::table as TableFn, e_scalar::codes as CodesFn),
+        }
+    };
+}
+
+fn code_fns(isa: Isa) -> (AssignFn, TableFn, CodesFn) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        code_entries!(isa, Isa::Sse41 => e_sse41, Isa::Avx2 => e_avx2, Isa::AvxVnni => e_avxvnni,
+            Isa::Avx512Vnni => e_avx512)
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        code_entries!(isa, Isa::Neon => e_neon, Isa::NeonDot => e_neondot)
+    }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        code_entries!(isa, Isa::Wasm => e_wasm)
+    }
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    )))]
+    {
+        code_entries!(isa,)
+    }
+}
 
 fn entries(isa: Isa) -> (LinkFn, RecFn, MaxSimFn) {
     match isa {
@@ -1132,6 +1309,99 @@ impl Model {
         Ok(())
     }
 
+    /// Compressed store: the nearest centroid of every token of `st` (codes has one entry per token).
+    pub fn assign_codes(&self, st: &Store, threads: usize, codes: &mut [u16]) -> Result<(), String> {
+        let cb = self.codebook.as_ref().ok_or("this model file has no codebook")?;
+        let d = self.h.dim;
+        let nt = st.scales.len();
+        if st.vecs.len() < nt * d || codes.len() < nt {
+            return Err("store or codes array too short".into());
+        }
+        let (assign, _, _) = code_fns(self.isa);
+        let threads = resolve_threads(threads, nt.div_ceil(256));
+        let per = nt.div_ceil(threads.max(1)).max(1);
+        let o = SyncPtr(codes.as_mut_ptr());
+        let run = |c: usize| {
+            let (t0, t1) = (c * per, ((c + 1) * per).min(nt));
+            if t0 >= t1 {
+                return;
+            }
+            let mut acc = vec![0i32; MR_MAX * cb.packed.nb * 16];
+            let dst = unsafe { std::slice::from_raw_parts_mut(o.get().add(t0), t1 - t0) };
+            unsafe { assign(cb, st, t0, t1, &mut acc, dst) };
+        };
+        let parts = nt.div_ceil(per);
+        if parts <= 1 || cfg!(target_arch = "wasm32") {
+            (0..parts).for_each(run);
+        } else {
+            std::thread::scope(|sc| {
+                for c in 0..parts {
+                    let run = &run;
+                    sc.spawn(move || run(c));
+                }
+            });
+        }
+        Ok(())
+    }
+
+    /// MaxSim of one request (unit float vectors, tq x D) against every item of a code store.
+    pub fn maxsim_codes(
+        &self,
+        req: &[f32],
+        codes: &[u16],
+        offs: &[u32],
+        threads: usize,
+        out: &mut [f32],
+    ) -> Result<(), String> {
+        let cb = self.codebook.as_ref().ok_or("this model file has no codebook")?;
+        let d = self.h.dim;
+        if req.is_empty() || req.len() % d != 0 || req.len() / d > 4096 || offs.is_empty() {
+            return Err("request must be 1..=4096 rows of dim floats; offsets need n_items + 1 entries".into());
+        }
+        let n = offs.len() - 1;
+        let nt = *offs.last().unwrap() as usize;
+        if out.len() < n || codes.len() < nt || offs.windows(2).any(|w| w[1] < w[0]) {
+            return Err("codes or output too short, or offsets out of order".into());
+        }
+        if codes[..nt].iter().any(|&c| c as usize >= cb.k) {
+            return Err("code out of range for this codebook".into());
+        }
+        let rq = PackedRequest::new(req, d);
+        let w = rq.nb * 16;
+        let (_, table_fn, codes_fn) = code_fns(self.isa);
+        let mut table = vec![0f32; cb.k * w];
+        let mut acc = vec![0i32; MR_MAX * w];
+        unsafe { table_fn(&rq, cb, &mut acc, &mut table) };
+        let threads = resolve_threads(threads, n.div_ceil(512));
+        let per = nt.div_ceil(threads.max(1)).max(1);
+        let mut cuts = vec![0usize];
+        for i in 0..n {
+            if offs[i + 1] as usize >= per * cuts.len() && cuts.len() < threads {
+                cuts.push(i + 1);
+            }
+        }
+        cuts.push(n);
+        cuts.dedup();
+        let o = SyncPtr(out.as_mut_ptr());
+        let (table, tq) = (&table, rq.tq);
+        let run = |c: usize| {
+            let (i0, i1) = (cuts[c], cuts[c + 1]);
+            let dst = unsafe { std::slice::from_raw_parts_mut(o.get().add(i0), i1 - i0) };
+            unsafe { codes_fn(table, w, tq, codes, offs, i0, i1, dst) };
+        };
+        if cuts.len() <= 2 || cfg!(target_arch = "wasm32") {
+            (0..cuts.len() - 1).for_each(run);
+        } else {
+            std::thread::scope(|sc| {
+                for c in 0..cuts.len() - 1 {
+                    let run = &run;
+                    sc.spawn(move || run(c));
+                }
+            });
+        }
+        Ok(())
+    }
+
     /// MaxSim of one request (unit float vectors, tq x D) against every item of the store.
     pub fn maxsim_all(&self, req: &[f32], store: &Store, threads: usize, out: &mut [f32]) -> Result<(), String> {
         maxsim_all(self.isa, self.h.dim, req, store, threads, out)
@@ -1192,4 +1462,103 @@ pub fn maxsim_all(
         });
     }
     Ok(())
+}
+
+/// Keeps each item's distinct codes, sorted, in place. Returns the new total; `offs` is rewritten.
+pub fn compact_codes(codes: &mut [u16], offs: &mut [u32]) -> usize {
+    let mut w = 0usize;
+    let mut start = offs[0] as usize;
+    for i in 0..offs.len() - 1 {
+        let (a, b) = (start, offs[i + 1] as usize);
+        start = b;
+        let mut item: Vec<u16> = codes[a..b].to_vec();
+        item.sort_unstable();
+        item.dedup();
+        offs[i] = w as u32;
+        codes[w..w + item.len()].copy_from_slice(&item);
+        w += item.len();
+    }
+    *offs.last_mut().unwrap() = w as u32;
+    w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit_rows(n: usize, d: usize, seed: u32) -> Vec<f32> {
+        let mut raw = vec![0u32; n * d];
+        for (i, r) in raw.chunks_mut(d).enumerate() {
+            crate::ident::mt19937(seed * 1000 + i as u32, r); // d <= 227 per call
+        }
+        let mut v: Vec<f32> = raw.iter().map(|&x| x as f32 / u32::MAX as f32 - 0.5).collect();
+        for r in v.chunks_mut(d) {
+            let n = r.iter().map(|x| x * x).sum::<f32>().sqrt();
+            r.iter_mut().for_each(|x| *x /= n);
+        }
+        v
+    }
+
+    #[test]
+    fn codes_match_brute_force() {
+        let (d, k) = (32, 48);
+        let c = unit_rows(k, d, 1);
+        let cb = Codebook::new(&c, d);
+        for isa in [Isa::Scalar, Isa::detect()] {
+            let (assign, table, codes_fn) = code_fns(isa);
+            // A store holding the centroids themselves: each token's code is its own index.
+            let mut q = vec![0i8; k * d];
+            let s: Vec<f32> = (0..k)
+                .map(|i| kern::quant_s8(&c[i * d..(i + 1) * d], &mut q[i * d..(i + 1) * d]))
+                .collect();
+            let st = Store {
+                vecs: &q,
+                scales: &s,
+                offs: &[],
+            };
+            let mut codes = vec![0u16; k];
+            let mut acc = vec![0i32; MR_MAX * cb.packed.nb * 16];
+            unsafe { assign(&cb, &st, 0, k, &mut acc, &mut codes) };
+            assert!(
+                codes.iter().enumerate().all(|(i, &c)| c as usize == i),
+                "{isa:?}: {codes:?}"
+            );
+            // MaxSim from the table equals the float MaxSim over the items' centroids.
+            let req = unit_rows(5, d, 2);
+            let rq = PackedRequest::new(&req, d);
+            let w = rq.nb * 16;
+            let mut tab = vec![0f32; k * w];
+            let mut acc = vec![0i32; MR_MAX * w];
+            unsafe { table(&rq, &cb, &mut acc, &mut tab) };
+            let item_codes: Vec<u16> = vec![3, 7, 40, 1, 2, 47];
+            let offs = [0u32, 3, 3, 6];
+            let mut out = [0f32; 3];
+            unsafe { codes_fn(&tab, w, 5, &item_codes, &offs, 0, 3, &mut out) };
+            for (i, (a, b)) in [(0usize, 3usize), (3, 3), (3, 6)].iter().enumerate() {
+                let want: f32 = if a == b {
+                    0.0
+                } else {
+                    (0..5)
+                        .map(|j| {
+                            item_codes[*a..*b]
+                                .iter()
+                                .map(|&cc| (0..d).map(|x| req[j * d + x] * c[cc as usize * d + x]).sum::<f32>())
+                                .fold(f32::NEG_INFINITY, f32::max)
+                        })
+                        .sum()
+                };
+                assert!((out[i] - want).abs() < 0.05, "{isa:?} item {i}: {} vs {want}", out[i]);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_keeps_distinct_sorted_codes() {
+        let mut codes = vec![5u16, 1, 5, 9, 2, 2, 2];
+        let mut offs = vec![0u32, 4, 4, 7];
+        let n = compact_codes(&mut codes, &mut offs);
+        assert_eq!(n, 4);
+        assert_eq!(&codes[..n], &[1, 5, 9, 2]);
+        assert_eq!(offs, vec![0, 3, 3, 4]);
+    }
 }

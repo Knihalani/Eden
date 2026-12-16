@@ -4,7 +4,7 @@
 //! (u1 = 1 - u[j], u2 = u[j + 8] for j < 8). Matches torch to within 1e-6 per component (torch uses SIMD log/sin/cos).
 
 /// The first `n` outputs of MT19937 seeded with `seed` (n <= 227: only the states those outputs need are twisted).
-fn mt19937(seed: u32, out: &mut [u32]) {
+pub(crate) fn mt19937(seed: u32, out: &mut [u32]) {
     let n = out.len();
     assert!(n <= 227);
     let mut st = [0u32; 625];

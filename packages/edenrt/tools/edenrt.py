@@ -65,6 +65,13 @@ class Runtime:
         L.edenrt_rec_encode_items.argtypes = [C.c_void_p, u32p, C.c_size_t, u32p, u32p, C.c_size_t, u8p, i64p,
                                               C.c_uint32, i8p, f32p]
         L.edenrt_maxsim_all.argtypes = [C.c_void_p, f32p, C.c_size_t, i8p, f32p, u32p, C.c_size_t, C.c_uint32, f32p]
+        u16p = C.POINTER(C.c_uint16)
+        L.edenrt_codebook_size.restype = C.c_uint32
+        L.edenrt_codebook_size.argtypes = [C.c_void_p]
+        L.edenrt_assign_codes.argtypes = [C.c_void_p, i8p, f32p, C.c_size_t, C.c_uint32, u16p]
+        L.edenrt_compact_codes.restype = C.c_size_t
+        L.edenrt_compact_codes.argtypes = [u16p, u32p, C.c_size_t]
+        L.edenrt_maxsim_codes.argtypes = [C.c_void_p, f32p, C.c_size_t, u16p, u32p, C.c_size_t, C.c_uint32, f32p]
         self.m = L.edenrt_load(model.encode())
         if not self.m:
             raise RuntimeError(L.edenrt_last_error().decode())
@@ -111,6 +118,28 @@ class Runtime:
         out = np.zeros(len(so) - 1, np.float32)
         self._ok(self.L.edenrt_maxsim_all(self.m, ptr(req, f32p), req.shape[0], ptr(vecs, i8p), ptr(sc, f32p),
                                           ptr(so, u32p), len(so) - 1, threads, ptr(out, f32p)))
+        return out
+
+    def codebook_size(self):
+        return self.L.edenrt_codebook_size(self.m)
+
+    def compress(self, store, threads=1):
+        """A store (from rec_encode_items) as (codes u16, item offsets): each item's distinct nearest centroids."""
+        vecs, sc, so = store
+        codes = np.zeros(len(sc), np.uint16)
+        u16p = C.POINTER(C.c_uint16)
+        self._ok(self.L.edenrt_assign_codes(self.m, ptr(vecs, i8p), ptr(sc, f32p), len(sc), threads,
+                                            ptr(codes, u16p)))
+        offs = np.array(so, np.uint32)
+        n = self.L.edenrt_compact_codes(ptr(codes, u16p), ptr(offs, u32p), len(offs) - 1)
+        return codes[:n].copy(), offs
+
+    def maxsim_codes(self, req, cstore, threads=1):
+        codes, offs = cstore
+        req = np.ascontiguousarray(req, np.float32)
+        out = np.zeros(len(offs) - 1, np.float32)
+        self._ok(self.L.edenrt_maxsim_codes(self.m, ptr(req, f32p), req.shape[0], ptr(codes, C.POINTER(C.c_uint16)),
+                                            ptr(offs, u32p), len(offs) - 1, threads, ptr(out, f32p)))
         return out
 
     def __del__(self):

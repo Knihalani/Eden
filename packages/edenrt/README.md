@@ -323,6 +323,37 @@ the token with every request token; at 4 threads over 100,000 items it reads 858
 | model files                | linker 14.87 MB, recall 9.18 MB                                                                             | 57.62 MB, 35.30 MB                                               |
 | runtime                    | `libedenrt.so` 1.23 MB, `edenrt.wasm` 286 KB                                                                |                                                                  |
 
+## Compressed recall store (codebook)
+
+The int8 store keeps 132 bytes per item token (~9 KB per item, ~860 MB per 100k items). A recall model file may
+carry a **codebook**: an F32 tensor `codebook` [k, dim] of unit centroids. k is up to 65,536 (default 4,096), fit
+by k-means on training-world item tokens (`tools/fit_codebook.py`, then `export.py --codebook cb.npy`). An item
+is then stored as the sorted list of distinct centroids nearest to its tokens, as u16 codes. Two tokens on the same
+centroid score identically, so duplicates are dropped without loss.
+
+- `edenrt_assign_codes`: the nearest centroid of each stored token, with the same int8 kernels as MaxSim (the
+  codebook is packed like a request).
+- `edenrt_compact_codes`: each item's distinct codes, in place.
+- `edenrt_maxsim_codes`: one table of request-token × centroid similarities per request (k × 16-padded
+  request tokens), then per item a gather and a max per request token.
+
+Measured on the five test worlds (7,627 items, 97 requests), with a recall encoder trained by the current
+`spec_recall.py` (TIME=1, 3,000 CPU steps) and 4,096 centroids fit on 6,000 training-world items. Speed is on one
+avx512-vnni core:
+
+| Store | top 10 | top 50 | top 100 | median | size | ms per request |
+|---|---|---|---|---|---|---|
+| int8 vectors | 32.0% | 54.6% | 64.9% | 36 | 69.5 MB | 3.84 |
+| codes (runtime) | 27.8% | 55.7% | 74.2% | 32 | **0.98 MB** | **1.16** |
+| codes (float reference in Python) | 26.8% | 54.6% | 73.2% | 38 | | |
+
+- The runtime's code sets agree with the float reference at Jaccard 0.990.
+- Distinct codes are 93% of tokens.
+- At 100k items (64 codes each), MaxSim takes 59 ms on one thread and 33 ms on four, against 286 / 78 ms for the
+  int8 store. The store is 12.8 MB, against 858 MB.
+- With 97 tasks the rank differences are within run-to-run noise. In the Python study, 16,384 centroids, and
+  merging near-duplicate tokens (cosine ≥ 0.8) before coding (44% of tokens kept), were also no worse.
+
 ## Not done, and what did not work
 
 - NEON (`neon`, `neon-dotprod`) is compile-checked for aarch64 but has not run: there is no ARM machine here.

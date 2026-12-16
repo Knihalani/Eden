@@ -313,3 +313,71 @@ pub unsafe extern "C" fn edenrt_maxsim_all(
         sm(out, n_items),
     ))
 }
+
+/// Number of centroids in the model's codebook (0 when the file has none).
+///
+/// # Safety
+/// `m` is a model from `edenrt_load`.
+#[no_mangle]
+pub unsafe extern "C" fn edenrt_codebook_size(m: *const Model) -> u32 {
+    (*m).codebook.as_ref().map_or(0, |c| c.k as u32)
+}
+
+/// Compressed store, step 1: the nearest centroid of each of `n_tokens` stored token vectors (from
+/// `edenrt_rec_encode_items`) into `codes`.
+///
+/// # Safety
+/// Arrays hold the counts given: `vecs` n_tokens x dim, `scales` and `codes` n_tokens.
+#[no_mangle]
+pub unsafe extern "C" fn edenrt_assign_codes(
+    m: *const Model,
+    vecs: *const i8,
+    scales: *const f32,
+    n_tokens: usize,
+    threads: u32,
+    codes: *mut u16,
+) -> i32 {
+    let d = (*m).h.dim;
+    let store = Store {
+        vecs: sl(vecs, n_tokens * d),
+        scales: sl(scales, n_tokens),
+        offs: &[],
+    };
+    st((*m).assign_codes(&store, threads as usize, sm(codes, n_tokens)))
+}
+
+/// Compressed store, step 2: keeps each item's distinct codes, sorted, in place; rewrites `item_off`. Returns the
+/// new number of codes.
+///
+/// # Safety
+/// `item_off` has n_items + 1 entries and `codes` at least `item_off[n_items]`.
+#[no_mangle]
+pub unsafe extern "C" fn edenrt_compact_codes(codes: *mut u16, item_off: *mut u32, n_items: usize) -> usize {
+    let offs = sm(item_off, n_items + 1);
+    if offs.is_empty() {
+        return 0;
+    }
+    let nt = offs[n_items] as usize;
+    model::compact_codes(sm(codes, nt), offs)
+}
+
+/// MaxSim of one request (tq unit vectors from `edenrt_rec_encode`, side 0) against every item of a code store.
+///
+/// # Safety
+/// `req` is tq x dim floats, `item_off` n_items + 1 entries, `codes` `item_off[n_items]` entries, `out` n_items.
+#[no_mangle]
+pub unsafe extern "C" fn edenrt_maxsim_codes(
+    m: *const Model,
+    req: *const f32,
+    tq: usize,
+    codes: *const u16,
+    item_off: *const u32,
+    n_items: usize,
+    threads: u32,
+    out: *mut f32,
+) -> i32 {
+    let d = (*m).h.dim;
+    let io = sl(item_off, n_items + 1);
+    let nt = io.last().copied().unwrap_or(0) as usize;
+    st((*m).maxsim_codes(sl(req, tq * d), sl(codes, nt), io, threads as usize, sm(out, n_items)))
+}

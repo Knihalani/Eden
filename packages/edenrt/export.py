@@ -98,7 +98,7 @@ def layers(sd, w, prefix):
     return i
 
 
-def export(sd, out, heads=4):
+def export(sd, out, heads=4, codebook=None):
     sd = {k: np.asarray(v.detach().cpu().numpy() if hasattr(v, "detach") else v, dtype=np.float32) for k, v in sd.items()}
     w = Writer()
     emb = sd["emb.weight"]
@@ -123,6 +123,10 @@ def export(sd, out, heads=4):
         w.add("id_out", sd["id_out"].reshape(1), F32)
         n_layers = layers(sd, w, "enc")
         w.linear("out", sd["out.weight"], sd["out.bias"])
+        if codebook is not None:  # centroids for the compressed store (tools/fit_codebook.py)
+            if codebook.ndim != 2 or codebook.shape[1] != emb.shape[1] or not 0 < codebook.shape[0] <= 65536:
+                raise SystemExit(f"codebook must be [k <= 65536, {emb.shape[1]}], got {codebook.shape}")
+            w.add("codebook", np.asarray(codebook, dtype=np.float32), F32)
     else:
         raise SystemExit("unknown checkpoint: neither head.weight (linker) nor id_in (recall encoder)")
     cfg = dict(dim=dim, layers=n_layers, heads=heads, ffn=sd["enc.layers.0.linear1.weight"].shape[0],
@@ -136,10 +140,12 @@ def main():
     ap.add_argument("checkpoint")
     ap.add_argument("out")
     ap.add_argument("--heads", type=int, default=4)
+    ap.add_argument("--codebook", help="recall only: .npy of centroids [k, dim] from tools/fit_codebook.py")
     a = ap.parse_args()
     import torch
     sd = torch.load(a.checkpoint, map_location="cpu")
-    kind, cfg, size = export(sd, a.out, a.heads)
+    cb = np.load(a.codebook) if a.codebook else None
+    kind, cfg, size = export(sd, a.out, a.heads, cb)
     fp32 = sum(v.numel() * 4 for v in sd.values())
     print(f"{a.out}: {'linker' if kind == 1 else 'recall'} {cfg}, {size / 1e6:.2f} MB (fp32 state_dict "
           f"{fp32 / 1e6:.2f} MB)", file=sys.stderr)
