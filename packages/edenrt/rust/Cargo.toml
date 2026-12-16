@@ -1,0 +1,23 @@
+[package]
+name = "edenrt"
+version = "0.1.0"
+edition = "2021"
+description = "Eden's on-device inference runtime for its linker and recall encoder: int8, SIMD, no dependencies"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "edenrt"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "edenrt-bench"
+path = "src/bin/bench.rs"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true
