@@ -815,7 +815,7 @@ after a target day (`#eqt`/`#ltt`/`#gtt`). Until/by/after/from-to spans get whet
 and items carry their age. On real test pairs the signal is where it should be: the inset day planted on the
 requested Friday reads `#d3 #eqt`, its look-alike `#d17 #gtt`. In the recall encoder every day a span covers
 becomes a day identity, so "away 4-9 Nov" meets a request about the 6th. Measured effect on recall, CPU, Eden
-worlds only: none visible beyond noise (median 35 vs 33). The linker's measurement is queued on the GPU.
+worlds only: none visible beyond noise (median 35 vs 33). On the linker the effect is large; see GPU job 5 below.
 
 **Committees of tiny encoders.** The two recall runs above (TIME on and off, otherwise equal) agree on few tasks.
 The same holds for a third run with the same settings, trained before the training dump was regenerated. Their
@@ -865,6 +865,42 @@ Every remaining miss at 20 is in dev20a (natural, multilingual phrasing), apart 
 Filtering by the teacher (G2F) did not help: with 60% of the lines marked unreliable, the filter mostly removed
 data. Pretraining (G2P) helped neither. Decoy AUROC per suite still spreads from 0.60 to 0.87; the look-alike
 remains the hard part.
+
+**Temporal awareness and the training tricks, ablated (GPU job 5).** All runs are 192×4 for 15k steps on G2's
+data (before the identical look-alikes were dropped). T has everything on: TIME, AUX, DROP, PERMUTE, grouped
+sampling. Each other run switches one thing off or changes it. Ranks are among all ~1,500 items:
+
+| Run | change from T | AUROC vs look-alike | vs random | top 1 | top 3 | top 10 | top 20 | top 50 | top 100 | median |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **T** | | 0.638 | 0.993 | 22% | 37% | **71%** | 78% | 96% | 97% | **5** |
+| T0 | no temporal tokens | 0.660 | 0.991 | 23% | 37% | 62% | 78% | 97% | 99% | 7 |
+| TA0 | no diff supervision | 0.631 | 0.992 | 22% | 41% | 62% | 78% | 94% | 98% | 5 |
+| TPD0 | no symbol permutation or token dropout | 0.656 | 0.992 | 19% | 35% | 64% | 78% | 92% | 98% | 5 |
+| TF | flat sampling | 0.629 | **0.996** | **27%** | 39% | 67% | 80% | 96% | 98% | 5 |
+| TP | from the pretrained body | 0.659 | 0.991 | **27%** | 38% | 67% | **84%** | 95% | 99% | 6 |
+| E3 | mean score of T, TA0, TP | 0.650 | 0.995 | 28% | 46% | 68% | 80% | 95% | 99% | **4** |
+| G2L (job 4) | | 0.673 | 0.997 | 24% | 40% | 60% | 73% | 94% | 99% | 7 |
+
+Temporal tokens are the largest single gain so far on the linker: top 10 rises from 62% to 71%. Nearly all of it
+is in dev20a, the natural multilingual suite, where top 10 goes from 28% to 48% (G2L: 23%). There the requests
+say "Thursday", "end of the week" or "the 28th", and only the date relations tie them to the item. The AUROC
+against the look-alike moves the other way (0.638 vs 0.660), so temporal tokens help find the fact but not
+separate it from a one-detail edit. Averaging member scores (E3) improves the head (top 3 46%) but not top 10;
+test-time renumbering (TTA=4) changed almost nothing.
+
+Run as lanes, each contributing its own top B, the members complement each other far more than their averaged
+score does:
+
+| Lanes (top B each) | B=1 | 3 | 10 | 20 | 50 | 100 | English top 10 | dev20a top 10 |
+|---|---|---|---|---|---|---|---|---|
+| T | 22% | 37% | 71% | 78% | 96% | 97% | 88% | 48% |
+| T + TF | 31% | 46% | 78% | 84% | 98% | 99% | 95% | 55% |
+| T + TF + TP | 37% | 52% | 81% | 90% | 99% | 100% | 96% | 60% |
+| T + recall R | 39% | 56% | 79% | 84% | 98% | 99% | 96% | 55% |
+| T + TF + TP + G2L + R | **53%** | **68%** | **88%** | **93%** | 99% | 100% | **100%** | 70% |
+
+Five lanes at B=10 is 50 candidates, at which T alone already holds 96%. The gain is at the head: with three
+candidates per lane (15 in all) the fact is present for 68% of tasks, and for 93% of English ones.
 
 **Hard negatives mined by the recall encoder.** `spec_mine.py` runs a trained recall encoder over the training
 worlds and keeps, per request, its top 10 wrong items: the items the first stage would actually hand the linker.
