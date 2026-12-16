@@ -471,8 +471,12 @@ def main():
                 mined = [x for x in g["neg"] if x[1] == "mined"]
                 soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross", "mined")]
                 negs = random.sample(hard, min(len(hard), 3))
-                negs += random.sample(mined, min(len(mined), 2, PER - 1 - len(negs)))
-                negs += random.sample(soft, min(len(soft), PER - 1 - len(negs)))
+                # Mined negatives come on top of the random ones, never instead: without random items the linker
+                # sorts the recall encoder's candidates better but loses the far tail (CPU run: top 10 45 -> 58%,
+                # top 200 98 -> 93%, with no random negative left in a group).
+                n_soft = PER - 1 - len(negs)
+                negs += random.sample(mined, min(len(mined), 2))
+                negs += random.sample(soft, min(len(soft), n_soft))
                 p = random.choice(g["pos"])
                 enc += [p[0]] + [x[0] for x in negs]
                 y += [p[1]] + [x[2] for x in negs]
