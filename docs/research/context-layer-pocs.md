@@ -697,6 +697,33 @@ capacity-limited: the network memorises Eden's ~900 templates. More seeds of the
 CPU). Small stays right for the device, and the gains have to come from more varied data (teacher-written pairs)
 and from learning to read first (pretraining): the next two GPU jobs.
 
+**Teacher-written data** (GPU job 2). The 7B wrote 11,675 lines in 2.5 hours (1.3 per second), across 7 languages.
+Samples are plausible but loose: the "fact" sometimes bears on the request only by a stretch, and some look-alikes
+change the topic rather than the one detail that matters. The 14B, used as a labeller, labelled the first 6,800
+lines in 53 minutes and agreed with the writer (fact yes > 0.5 and look-alike < 0.5) on only 23%. All runs below:
+14.4M parameters, the shape of run A, on the T4:
+
+| Run | Training data | AUROC vs look-alike | vs random | top 1 | top 10 | top 50 | top 100 | median |
+|---|---|---|---|---|---|---|---|---|
+| A (job 1, binary loss, flat sampling) | Eden, 8 seeds | 0.66 | 0.96 | 28% | 57% | 81% | 92% | 7 |
+| E (grouped, listwise) | Eden, 8 seeds | 0.62 | 0.90 | 19% | 38% | 64% | 71% | 25 |
+| **BH** (grouped, listwise) | Eden + all 11,675 generated, hard labels | **0.67** | **0.98** | 20% | 52% | **89%** | **94%** | 10 |
+| B (grouped, listwise) | Eden + 1,577 the 14B agrees with, soft labels | 0.60 | 0.92 | 23% | 40% | 60% | 73% | 21 |
+| B0 | as B, binary loss only | 0.62 | 0.95 | 23% | 46% | 65% | 75% | 17 |
+
+**What this says.**
+- **Varied data helps, and is the lever.** With the same code and loss, adding the generated lines (BH vs E) raises
+  every measure: look-alike 0.62 → 0.67, random 0.90 → 0.98, top 50 64% → 89%, top 100 71% → 94%. BH is the best
+  recall so far. On one suite (heldout) it reaches 0.91 against look-alikes.
+- **The 14B as a filter at 0.5 hurts.** It throws away 77% of the lines, and soft targets do not make up for it (B).
+  The 14B's yes-probabilities are not calibrated for this use; a ranking test (fact above look-alike) would keep
+  more. Untested.
+- **The grouped listwise loss did not help on Eden's data alone** (E vs A). The runs differ in sampling as well as
+  loss, and with 97 test tasks one run's top-50 figure moves by several points between seeds. A and BH are the two
+  to build on.
+- **Still not the 14B.** 0.67 against look-alikes vs the 14B's 0.84. The data the 7B writes is not sharp enough
+  to teach the one detail that flips a fact; the pretraining run (job 3) tests the other half, learning to read.
+
 **A failed variant: a person → organisation directory.** Built at ingest from mail headers, signatures, titles and
 CRM records, it marks the organisation of a person the request names wherever an item mentions it (`DIR=1`). Same
 CPU setup as the first run: AUROC vs look-alike 0.64 (vs 0.63), but ranking much worse: 40% in the top 10 and 66% in
