@@ -14,25 +14,25 @@ Weights and matrix inputs are int8 with i32 accumulation; scores match PyTorch f
 
 ## Layout
 
-| Path | What |
-| --- | --- |
-| `export.py` | PyTorch `state_dict` -> `.edrt` model file |
-| `rust/src/file.rs` | file format, loading (mmap or one read), validation |
-| `rust/src/kern.rs` | int8 kernels per ISA, activation quantisation, 16-lane float vector type |
-| `rust/src/math.rs` | LayerNorm, GELU (erf), exp, softmax, attention |
-| `rust/src/model.rs` | transformer layer, linker and recall forward passes, MaxSim, threads, ISA dispatch, public Rust API |
-| `rust/src/ident.rs` | recall identity vectors (torch's seeded `randn`, reproduced) |
-| `rust/src/ffi.rs` | C ABI |
-| `rust/src/wasm_api.rs` | wasm-only exports (`edenrt_alloc` / `edenrt_dealloc`) |
-| `rust/src/bin/bench.rs` | `edenrt-bench`: native benchmarks on token files |
-| `src/index.ts` | Bun binding (`EdenModel`) |
-| `src/edenrt.test.ts` | bun test: writes random models in the file format, loads them, scores pairs, checks MaxSim |
-| `tools/edenrt.py` | ctypes binding and token packing for Python |
-| `tools/parity.py` | runtime vs PyTorch fp32 on real pairs and items |
-| `tools/bench_torch.py` | the PyTorch baseline on the same inputs |
-| `tools/make_inputs.py` | writes the benchmark token files from a test dump |
-| `tools/wasm-bench.ts` | the wasm32 build in Bun |
-| `tools/run-bench.sh` | every benchmark below, in sequence |
+| Path                    | What                                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `export.py`             | PyTorch `state_dict` -> `.edrt` model file                                                          |
+| `rust/src/file.rs`      | file format, loading (mmap or one read), validation                                                 |
+| `rust/src/kern.rs`      | int8 kernels per ISA, activation quantisation, 16-lane float vector type                            |
+| `rust/src/math.rs`      | LayerNorm, GELU (erf), exp, softmax, attention                                                      |
+| `rust/src/model.rs`     | transformer layer, linker and recall forward passes, MaxSim, threads, ISA dispatch, public Rust API |
+| `rust/src/ident.rs`     | recall identity vectors (torch's seeded `randn`, reproduced)                                        |
+| `rust/src/ffi.rs`       | C ABI                                                                                               |
+| `rust/src/wasm_api.rs`  | wasm-only exports (`edenrt_alloc` / `edenrt_dealloc`)                                               |
+| `rust/src/bin/bench.rs` | `edenrt-bench`: native benchmarks on token files                                                    |
+| `src/index.ts`          | Bun binding (`EdenModel`)                                                                           |
+| `src/edenrt.test.ts`    | bun test: writes random models in the file format, loads them, scores pairs, checks MaxSim          |
+| `tools/edenrt.py`       | ctypes binding and token packing for Python                                                         |
+| `tools/parity.py`       | runtime vs PyTorch fp32 on real pairs and items                                                     |
+| `tools/bench_torch.py`  | the PyTorch baseline on the same inputs                                                             |
+| `tools/make_inputs.py`  | writes the benchmark token files from a test dump                                                   |
+| `tools/wasm-bench.ts`   | the wasm32 build in Bun                                                                             |
+| `tools/run-bench.sh`    | every benchmark below, in sequence                                                                  |
 
 ## Build and test
 
@@ -62,36 +62,36 @@ offset. The loader maps the file read-only (`mmap`, `MAP_PRIVATE`) on 64-bit Uni
 buffer elsewhere; tensors are used in place (no repacking at load). Every entry's dtype, shape, alignment and bounds
 are checked against the header before use.
 
-| Offset | Header field | Type |
-| --- | --- | --- |
-| 0 | magic `"EDENRT\0\0"` | 8 bytes |
-| 8 | version (1) | u32 |
-| 12 | kind: 1 linker, 2 recall encoder | u32 |
-| 16 | number of tensors | u32 |
-| 20 | directory offset (64) | u32 |
-| 24 | dim, layers, heads, ffn, maxlen, buckets, n_seg, n_types | 8 x u32 |
-| 56 | flags (0), reserved (0) | 2 x u32 |
+| Offset | Header field                                             | Type    |
+| ------ | -------------------------------------------------------- | ------- |
+| 0      | magic `"EDENRT\0\0"`                                     | 8 bytes |
+| 8      | version (1)                                              | u32     |
+| 12     | kind: 1 linker, 2 recall encoder                         | u32     |
+| 16     | number of tensors                                        | u32     |
+| 20     | directory offset (64)                                    | u32     |
+| 24     | dim, layers, heads, ffn, maxlen, buckets, n_seg, n_types | 8 x u32 |
+| 56     | flags (0), reserved (0)                                  | 2 x u32 |
 
-| Offset | Directory entry field | Type |
-| --- | --- | --- |
-| 0 | name, UTF-8, NUL-padded | 56 bytes |
-| 56 | dtype: 0 f32, 1 i8, 2 i32, 3 f16 (reserved) | u32 |
-| 60 | ndim (<= 4) | u32 |
-| 64 | shape | 4 x u32 |
-| 80 | offset (absolute, multiple of 64) | u64 |
-| 88 | size in bytes | u64 |
+| Offset | Directory entry field                       | Type     |
+| ------ | ------------------------------------------- | -------- |
+| 0      | name, UTF-8, NUL-padded                     | 56 bytes |
+| 56     | dtype: 0 f32, 1 i8, 2 i32, 3 f16 (reserved) | u32      |
+| 60     | ndim (<= 4)                                 | u32      |
+| 64     | shape                                       | 4 x u32  |
+| 80     | offset (absolute, multiple of 64)           | u64      |
+| 88     | size in bytes                               | u64      |
 
 Tensors:
 
-| Name | dtype, shape | Content |
-| --- | --- | --- |
-| `emb.q`, `emb.s` | i8 [buckets, dim], f32 [buckets] | hash table, int8 per row, one scale per row (row 0, the padding row, is zero) |
-| `pos` | f32 [maxlen, dim] | position table |
-| `seg` (linker) / `side` (recall) | f32 [2, dim] | segment / side table |
-| `typ`, `id_in`, `id_out` (recall) | f32 [n_types, dim], [1], [1] | type table and the identity-vector scalars |
-| `l{i}.ln1.g`, `.b`, `l{i}.ln2.g`, `.b` | f32 [dim] | LayerNorms |
-| `l{i}.qkv`, `l{i}.out`, `l{i}.ff1`, `l{i}.ff2`, `out` (recall) | linear | `in_proj`, `out_proj`, `linear1`, `linear2`, output projection |
-| `norm.g`, `norm.b`, `head.w`, `head.b` (linker) | f32 | final LayerNorm and the logit head |
+| Name                                                           | dtype, shape                     | Content                                                                       |
+| -------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
+| `emb.q`, `emb.s`                                               | i8 [buckets, dim], f32 [buckets] | hash table, int8 per row, one scale per row (row 0, the padding row, is zero) |
+| `pos`                                                          | f32 [maxlen, dim]                | position table                                                                |
+| `seg` (linker) / `side` (recall)                               | f32 [2, dim]                     | segment / side table                                                          |
+| `typ`, `id_in`, `id_out` (recall)                              | f32 [n_types, dim], [1], [1]     | type table and the identity-vector scalars                                    |
+| `l{i}.ln1.g`, `.b`, `l{i}.ln2.g`, `.b`                         | f32 [dim]                        | LayerNorms                                                                    |
+| `l{i}.qkv`, `l{i}.out`, `l{i}.ff1`, `l{i}.ff2`, `out` (recall) | linear                           | `in_proj`, `out_proj`, `linear1`, `linear2`, output projection                |
+| `norm.g`, `norm.b`, `head.w`, `head.b` (linker)                | f32                              | final LayerNorm and the logit head                                            |
 
 A linear `NAME` with N outputs and K inputs is four tensors:
 
@@ -107,10 +107,10 @@ Recall: dim <= 224 (identity vectors).
 
 Sizes of the checkpoints used below (DIM 192 x 4 layers linker, DIM 128 x 2 layers recall, 65,536 buckets):
 
-| Model | fp32 `state_dict` | `.edrt` | of which hash table (int8 + scales) |
-| --- | --- | --- | --- |
-| linker | 57.62 MB | 14.87 MB | 12.85 MB |
-| recall encoder | 35.30 MB | 9.18 MB | 8.65 MB |
+| Model          | fp32 `state_dict` | `.edrt`  | of which hash table (int8 + scales) |
+| -------------- | ----------------- | -------- | ----------------------------------- |
+| linker         | 57.62 MB          | 14.87 MB | 12.85 MB                            |
+| recall encoder | 35.30 MB          | 9.18 MB  | 8.65 MB                             |
 
 Biases, LayerNorms and the position, segment and type tables stay fp32 (0.2 MB for the linker); fp16 would save
 about 0.1 MB and was not needed. Built artefacts: `libedenrt.so` 1.23 MB (all x86 kernel families, stripped),
@@ -164,16 +164,16 @@ this order; `EDENRT_ISA` or `set_isa` can force another supported one. Every for
 instantiated per ISA inside a `#[target_feature]` entry point, so the float code (LayerNorm, GELU, softmax,
 attention) is compiled for that ISA too.
 
-| ISA | int8 product | Tile (rows x outputs) | Float vector |
-| --- | --- | --- | --- |
-| `avx512-vnni` | `vpdpbusd` zmm (u8 x s8 -> i32) | 8 x 32 | 1 zmm |
-| `avx-vnni` | `vpdpbusd` ymm (VEX) | 6 x 16 | 2 ymm |
-| `avx2` | `vpmaddwd` on i16 (weights split into even/odd k by two shifts; activations stored as i16 pairs) | 4 x 16 | 2 ymm, FMA |
-| `sse4.1` | `pmaddwd` on i16, as `avx2` at 128 bits | 2 x 16 | 4 xmm |
-| `neon-dotprod` | `sdot` (inline asm: the intrinsic is not stable in Rust 1.97) | 4 x 16 | 4 q |
-| `neon` | `smull` + `sadalp` | 2 x 16 | 4 q |
-| `wasm-simd128` (wasm32 build with `+simd128`) | `i32x4.dot_i16x8_s` on the i16 split | 4 x 16 | 4 v128 |
-| `scalar` | plain Rust (portable fallback) | 4 x 16 | [f32; 16] |
+| ISA                                           | int8 product                                                                                     | Tile (rows x outputs) | Float vector |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------- | ------------ |
+| `avx512-vnni`                                 | `vpdpbusd` zmm (u8 x s8 -> i32)                                                                  | 8 x 32                | 1 zmm        |
+| `avx-vnni`                                    | `vpdpbusd` ymm (VEX)                                                                             | 6 x 16                | 2 ymm        |
+| `avx2`                                        | `vpmaddwd` on i16 (weights split into even/odd k by two shifts; activations stored as i16 pairs) | 4 x 16                | 2 ymm, FMA   |
+| `sse4.1`                                      | `pmaddwd` on i16, as `avx2` at 128 bits                                                          | 2 x 16                | 4 xmm        |
+| `neon-dotprod`                                | `sdot` (inline asm: the intrinsic is not stable in Rust 1.97)                                    | 4 x 16                | 4 q          |
+| `neon`                                        | `smull` + `sadalp`                                                                               | 2 x 16                | 4 q          |
+| `wasm-simd128` (wasm32 build with `+simd128`) | `i32x4.dot_i16x8_s` on the i16 split                                                             | 4 x 16                | 4 v128       |
+| `scalar`                                      | plain Rust (portable fallback)                                                                   | 4 x 16                | [f32; 16]    |
 
 `vpdpbusd` multiplies unsigned by signed bytes, so the VNNI paths store activations as u8 = s8 + 128 and subtract
 128 x (row sum of the weights) in the dequantisation; the stored item vectors (raw s8) are flipped with one xor per
@@ -221,3 +221,118 @@ in tokens; `ident` is i64 per token (crc32 seed, or -1).
 
 Rust: `Model::load`, `link_logits`, `link_logits_request`, `rec_encode`, `rec_encode_items`, `maxsim_all`
 (`rust/src/model.rs`).
+
+## Parity with PyTorch fp32
+
+`tools/parity.py` on the test dump (`hidden-dump2.jsonl`), checkpoints trained for 300 (linker) and 200 (recall)
+steps with the spec scripts (the weights need not be good; the scores must match). Every x86 kernel family was run.
+
+Linker: the 582 test pairs `spec_link.main` scores (planted, look-alike decoy, cross, random; mean 81.4 tokens),
+tokenised with `spec_link.encode`.
+
+|                                | PyTorch fp32 | edenrt `scalar`, `sse4.1` | edenrt `avx2`, `avx-vnni`, `avx512-vnni` |
+| ------------------------------ | ------------ | ------------------------- | ---------------------------------------- |
+| Pearson of logits              |              | 0.9999924                 | 0.9999924                                |
+| max abs logit difference       |              | 0.0397                    | 0.0387                                   |
+| mean abs logit difference      |              | 0.0092                    | 0.0092                                   |
+| max abs probability difference |              | 0.0066                    | 0.0066                                   |
+| AUROC planted vs decoy         | 0.59177      | 0.59188                   | 0.59199                                  |
+| AUROC planted vs cross         | 0.72303      | 0.72314                   | 0.72319                                  |
+| AUROC planted vs random        | 0.97136      | 0.97130                   | 0.97130                                  |
+| max AUROC difference           |              | 0.00011                   | 0.00021                                  |
+
+1 and 4 threads give bit-identical logits; the request API (cached prefix) gives bit-identical logits to scoring the
+full pairs. The wasm32 build's logits differ from the native AVX-512 build's by at most 0.0067 (no FMA in wasm SIMD).
+
+Recall: every item (7,627, mean 68.0 tokens) and request (97) of the five hidden test worlds, tokenised with
+`spec_recall.tokenize`. Reference = PyTorch fp32 vectors and exact MaxSim over each item's own tokens. Runtime =
+float request vectors quantised to s8 inside MaxSim, items from the s8 store.
+
+|                                                                                                           | all x86 kernel families                                  |
+| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| cosine of runtime float token vectors to PyTorch's (min / mean)                                           | 0.99988 / 0.99996                                        |
+| MaxSim Pearson (97 requests x all items of their world)                                                   | 0.9999917                                                |
+| MaxSim max / mean abs difference                                                                          | 0.048 / 0.0064 (scores are sums over ~20 request tokens) |
+| planted item in top 10 / top 50 (PyTorch: 41.2% / 68.0%)                                                  | 41.2% / 68.0%                                            |
+| planted rank: equal to PyTorch's / mean abs difference / max abs difference / max within PyTorch's top 50 | 64% / 1.09 / 11 / 2                                      |
+
+## Benchmarks
+
+Machine: Intel Xeon (4 vCPUs, 1 thread per core, 2.1 GHz nominal, AVX-512 VNNI and AVX-VNNI, L2 2 MB per core,
+L3 260 MB), Linux, Rust 1.97, PyTorch 2.15.0+cpu, Bun 1.4.4. Measured with nothing else running (load average
+below 1.3), best of 3-5 repetitions after a warm-up, by `tools/run-bench.sh`. A kernel family is forced with
+`--isa` on this one CPU; on a CPU that only has AVX2 the `avx2` row is what runs. PyTorch runs
+`torch.inference_mode()` with `torch.set_num_threads(1)` or `(4)`.
+
+### Linker
+
+The 582 test pairs (mean 81.4 tokens) and, second, one request against all 1,507 items of a world as `RANKALL`
+scores them (mean 88.2 tokens).
+
+|                                        | test pairs, 1 thread       | 4 threads              | one request x 1,507 items, 1 thread | 4 threads              |
+| -------------------------------------- | -------------------------- | ---------------------- | ----------------------------------- | ---------------------- |
+| edenrt `avx512-vnni`                   | **1.415 ms** (707 pairs/s) | **0.351 ms** (2,851/s) | **1.627 ms** (615/s)                | **0.385 ms** (2,597/s) |
+| edenrt `avx-vnni`                      | 1.933 ms (517/s)           | 0.488 ms (2,048/s)     | 2.141 ms (467/s)                    | 0.516 ms (1,939/s)     |
+| edenrt `avx2`                          | 3.865 ms (259/s)           | 1.027 ms (974/s)       | 3.812 ms (262/s)                    | 1.007 ms (993/s)       |
+| edenrt `sse4.1`                        | 7.731 ms (129/s)           | 1.919 ms (521/s)       | 9.405 ms (106/s)                    | 2.471 ms (405/s)       |
+| edenrt `scalar` (60 pairs)             | 55.2 ms (18/s)             |                        |                                     |                        |
+| edenrt wasm32-simd128 in Bun           | 11.31 ms (88/s)            | (single-threaded)      |                                     |                        |
+| edenrt `avx512-vnni` through `bun:ffi` | 1.495 ms                   | 0.423 ms               |                                     |                        |
+| PyTorch, one pair per call             | 5.076 ms (197/s)           | 2.828 ms (354/s)       | 6.086 ms                            | 3.829 ms               |
+| PyTorch, padded batches of 64          | 7.034 ms (142/s)           | 2.145 ms (466/s)       | 6.842 ms                            | 2.578 ms               |
+
+Per pair, `avx512-vnni` is 3.6x faster than PyTorch's best single-thread mode and 6.1x faster with 4 threads;
+`avx2` (what most current laptops without VNNI run) is 1.3x and 2.1x faster. Through `bun:ffi` the packing of JS
+arrays adds about 0.08 ms per pair.
+
+Where the time goes (`avx512-vnni`, one thread, test pairs, `--features prof`, measured while the machine was
+loaded, so shares only): FFN 44%, LN1 + QKV 22%, attention 25%, output projection 9%. Before the attention was
+rewritten with explicit 16-lane vectors and a branch-free `exp` (an auto-vectorised version kept its accumulators in
+memory, and the softmax did not vectorise), attention was 37% of the time.
+
+The request API (`link_logits_request`) gives the same speed as scoring full pairs (1.643 vs 1.627 ms per pair for
+one request x 1,507 items, 1 thread): the embedding it caches is under 1% of the work, and the 1,507 pairs fall into
+19 distinct prefixes because a name shared with the item changes the request's canonical tokens.
+
+### Recall encoder
+
+The 1,507 items of one hidden world (mean 68.3 tokens) and its 12 requests (mean 20.2 tokens). The 100,000-item
+store for edenrt is 100,000 items drawn from the 1,507 encoded ones (6.81 M tokens, 858 MB of s8 vectors and
+scales). The PyTorch figure for 100,000 items repeats the padded 1,507-item fp32 tensor 67 times (100,969 items),
+since a padded 100,000-item tensor does not fit in memory.
+
+|                              | encode, ms per item, 1 thread | 4 threads | encode one request | MaxSim over 1,507 items, 1 thread | 4 threads   | MaxSim over 100,000 items, 1 thread | 4 threads |
+| ---------------------------- | ----------------------------- | --------- | ------------------ | --------------------------------- | ----------- | ----------------------------------- | --------- |
+| edenrt `avx512-vnni`         | **0.679**                     | **0.169** | **0.169 ms**       | **3.27 ms**                       | **1.21 ms** | **286 ms**                          | **78 ms** |
+| edenrt `avx-vnni`            | 0.888                         | 0.209     | 0.301 ms           | 6.65 ms                           | 1.77 ms     | 471 ms                              | 128 ms    |
+| edenrt `avx2`                | 1.218                         | 0.319     | 0.340 ms           | 11.82 ms                          | 4.02 ms     | 867 ms                              | 222 ms    |
+| edenrt `sse4.1`              | 2.305                         | 0.548     | 0.561 ms           | 24.78 ms                          | 9.60 ms     | 1,684 ms                            | 550 ms    |
+| edenrt wasm32-simd128 in Bun | 3.341                         |           |                    | 33.42 ms                          |             |                                     |           |
+| PyTorch fp32                 | 2.030                         | 1.042     | 0.961 ms           | 27.24 ms                          | 10.76 ms    | 1,909 ms                            | 692 ms    |
+
+A request is encoded on one thread (threads parallelise over sequences). MaxSim per item token is one int8 product of
+the token with every request token; at 4 threads over 100,000 items it reads 858 MB in 78 ms (11 GB/s).
+
+### Memory, load time, sizes
+
+|                            | edenrt                                                                                                      | PyTorch                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| load (linker)              | 0.11 ms (mmap and header checks; pages are read on first use); 1.23 ms through `bun:ffi` including `dlopen` | 122-190 ms (construct + `load_state_dict`, after `import torch`) |
+| peak RSS, linker benchmark | 19.1 MB (1 thread), 21.2 MB (4 threads)                                                                     | 420 MB                                                           |
+| peak RSS, recall benchmark | 28.6 MB with the 1,507-item store; 888 MB with the 100,000-item store (858 MB of it the store)              | 548 MB (1,507 items)                                             |
+| model files                | linker 14.87 MB, recall 9.18 MB                                                                             | 57.62 MB, 35.30 MB                                               |
+| runtime                    | `libedenrt.so` 1.23 MB, `edenrt.wasm` 286 KB                                                                |                                                                  |
+
+## Not done, and what did not work
+
+- NEON (`neon`, `neon-dotprod`) is compile-checked for aarch64 but has not run: there is no ARM machine here.
+- The `scalar` fallback (55 ms per pair) does not vectorise. It runs only where no SIMD family is compiled in; every
+  x86-64 CPU with SSE4.1 (since 2008) gets `sse4.1`, aarch64 gets NEON, wasm gets SIMD128.
+- MaxSim on the i16 paths is slower than on `avx512-vnni`: 3.6x (`avx2`), 7.6x (`sse4.1`), 10x (wasm). Converting each stored
+  item token to the prepared i16 layout once (instead of once per block of 16 request tokens) did not help and was
+  reverted.
+- AMX (present on this Xeon) is not used: Rust's AMX intrinsics are unstable, and end-user devices do not have it.
+- The wasm build is single-threaded and has no FMA.
+- fp16 tables were not needed: they would save about 0.1 MB per model.
+- A committee of several recall encoders or a linker checkpoint ensemble is several `.edrt` files: one store and one
+  MaxSim per recall member, fused on the host.

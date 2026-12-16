@@ -25,12 +25,14 @@ for i in ['avx512-vnni', 'avx-vnni', 'avx2', 'sse4.1', 'neon-dotprod', 'neon']:
 for isa in $isas; do
   for t in 1 4; do
     run "$bench" link "$link" "$out/link-pairs.bin" --isa "$isa" --threads "$t" --reps 5
+    run "$bench" link "$link" "$out/link-rankall.bin" --isa "$isa" --threads "$t" --reps 3
     run "$bench" rec "$rec" "$out/rec-items.bin" "$out/rec-reqs.bin" --isa "$isa" --threads "$t" --reps 5 --synthetic 100000
   done
 done
 run "$bench" link "$link" "$out/link-pairs.bin" --isa scalar --threads 1 --reps 1 --limit 60
 for t in 1 4; do
   run "$py" -I "$here/bench_torch.py" link "$link_pt" "$test" --threads "$t" --spec "$spec"
+  run "$py" -I "$here/bench_torch.py" link "$link_pt" "$test" --threads "$t" --spec "$spec" --rankall --reps 1
   run "$py" -I "$here/bench_torch.py" rec "$rec_pt" "$test" --threads "$t" --spec "$spec" --synthetic 100000
 done
 if [ -f "$wasm" ]; then

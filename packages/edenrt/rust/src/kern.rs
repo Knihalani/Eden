@@ -85,7 +85,12 @@ pub unsafe fn quant_row<K: Kern>(x: &[f32], dst: *mut u8) -> f32 {
     let q = &mut q[..n];
     for (o, v) in q.iter_mut().zip(x) {
         // |v * inv| <= 127 up to rounding; the clamp makes the unchecked conversion sound.
-        *o = unsafe { (v * inv).round_ties_even().clamp(-127.0, 127.0).to_int_unchecked::<i32>() } as i8;
+        *o = unsafe {
+            (v * inv)
+                .round_ties_even()
+                .clamp(-127.0, 127.0)
+                .to_int_unchecked::<i32>()
+        } as i8;
     }
     unsafe {
         if K::ABYTES == 2 {
@@ -242,10 +247,16 @@ mod x86 {
                     (_mm_srai_epi16::<8>(_mm_slli_epi16::<8>(b)), _mm_srai_epi16::<8>(b))
                 } else {
                     let p = a.add(r * astride + kk * 8) as *const i32;
-                    (_mm_set1_epi32(p.read_unaligned()), _mm_set1_epi32(p.add(1).read_unaligned()))
+                    (
+                        _mm_set1_epi32(p.read_unaligned()),
+                        _mm_set1_epi32(p.add(1).read_unaligned()),
+                    )
                 };
                 for q in 0..4 {
-                    acc[r][q] = _mm_add_epi32(acc[r][q], _mm_add_epi32(_mm_madd_epi16(we[q], be), _mm_madd_epi16(wo[q], bo)));
+                    acc[r][q] = _mm_add_epi32(
+                        acc[r][q],
+                        _mm_add_epi32(_mm_madd_epi16(we[q], be), _mm_madd_epi16(wo[q], bo)),
+                    );
                 }
             }
         }
@@ -268,7 +279,12 @@ mod x86 {
         type V = [__m128; 4];
         #[inline(always)]
         unsafe fn vload(p: *const f32) -> Self::V {
-            [_mm_loadu_ps(p), _mm_loadu_ps(p.add(4)), _mm_loadu_ps(p.add(8)), _mm_loadu_ps(p.add(12))]
+            [
+                _mm_loadu_ps(p),
+                _mm_loadu_ps(p.add(4)),
+                _mm_loadu_ps(p.add(8)),
+                _mm_loadu_ps(p.add(12)),
+            ]
         }
         #[inline(always)]
         unsafe fn vstore(p: *mut f32, v: Self::V) {
@@ -345,7 +361,10 @@ mod x86 {
             for r in 0..M {
                 let (be, bo) = if RAW {
                     let b = bcast(a.add(r * astride + kk * 4));
-                    (_mm256_srai_epi16::<8>(_mm256_slli_epi16::<8>(b)), _mm256_srai_epi16::<8>(b))
+                    (
+                        _mm256_srai_epi16::<8>(_mm256_slli_epi16::<8>(b)),
+                        _mm256_srai_epi16::<8>(b),
+                    )
                 } else {
                     let p = a.add(r * astride + kk * 8);
                     (bcast(p), bcast(p.add(4)))
@@ -557,11 +576,27 @@ mod x86 {
     ) {
         let mut nb = nb0;
         while nb + 2 <= nb1 {
-            vnni512_tile::<M, 2, RAW>(a, astride, w.add(nb * k * 16), k * 16, k / 4, out.add((nb - nb0) * 16), ostride);
+            vnni512_tile::<M, 2, RAW>(
+                a,
+                astride,
+                w.add(nb * k * 16),
+                k * 16,
+                k / 4,
+                out.add((nb - nb0) * 16),
+                ostride,
+            );
             nb += 2;
         }
         if nb < nb1 {
-            vnni512_tile::<M, 1, RAW>(a, astride, w.add(nb * k * 16), k * 16, k / 4, out.add((nb - nb0) * 16), ostride);
+            vnni512_tile::<M, 1, RAW>(
+                a,
+                astride,
+                w.add(nb * k * 16),
+                k * 16,
+                k / 4,
+                out.add((nb - nb0) * 16),
+                ostride,
+            );
         }
     }
 
@@ -638,7 +673,14 @@ mod arm {
     pub struct Neon;
 
     #[inline(always)]
-    unsafe fn neon_tile<const M: usize>(a: *const u8, astride: usize, wb: *const i8, k4: usize, out: *mut i32, ostride: usize) {
+    unsafe fn neon_tile<const M: usize>(
+        a: *const u8,
+        astride: usize,
+        wb: *const i8,
+        k4: usize,
+        out: *mut i32,
+        ostride: usize,
+    ) {
         let mut lo = [[vdupq_n_s32(0); 4]; M];
         let mut hi = [[vdupq_n_s32(0); 4]; M];
         for kk in 0..k4 {
@@ -673,7 +715,12 @@ mod arm {
         type V = [float32x4_t; 4];
         #[inline(always)]
         unsafe fn vload(p: *const f32) -> Self::V {
-            [vld1q_f32(p), vld1q_f32(p.add(4)), vld1q_f32(p.add(8)), vld1q_f32(p.add(12))]
+            [
+                vld1q_f32(p),
+                vld1q_f32(p.add(4)),
+                vld1q_f32(p.add(8)),
+                vld1q_f32(p.add(12)),
+            ]
         }
         #[inline(always)]
         unsafe fn vstore(p: *mut f32, v: Self::V) {
@@ -687,7 +734,14 @@ mod arm {
         }
         #[inline(always)]
         fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
-            unsafe { [vfmaq_f32(c[0], a[0], b[0]), vfmaq_f32(c[1], a[1], b[1]), vfmaq_f32(c[2], a[2], b[2]), vfmaq_f32(c[3], a[3], b[3])] }
+            unsafe {
+                [
+                    vfmaq_f32(c[0], a[0], b[0]),
+                    vfmaq_f32(c[1], a[1], b[1]),
+                    vfmaq_f32(c[2], a[2], b[2]),
+                    vfmaq_f32(c[3], a[3], b[3]),
+                ]
+            }
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
@@ -729,7 +783,14 @@ mod arm {
     }
 
     #[inline(always)]
-    unsafe fn dot_tile<const M: usize>(a: *const u8, astride: usize, wb: *const i8, k4: usize, out: *mut i32, ostride: usize) {
+    unsafe fn dot_tile<const M: usize>(
+        a: *const u8,
+        astride: usize,
+        wb: *const i8,
+        k4: usize,
+        out: *mut i32,
+        ostride: usize,
+    ) {
         let mut acc = [[vdupq_n_s32(0); 4]; M];
         for kk in 0..k4 {
             let mut wq = [vdupq_n_s8(0); 4];
@@ -762,7 +823,12 @@ mod arm {
         type V = [float32x4_t; 4];
         #[inline(always)]
         unsafe fn vload(p: *const f32) -> Self::V {
-            [vld1q_f32(p), vld1q_f32(p.add(4)), vld1q_f32(p.add(8)), vld1q_f32(p.add(12))]
+            [
+                vld1q_f32(p),
+                vld1q_f32(p.add(4)),
+                vld1q_f32(p.add(8)),
+                vld1q_f32(p.add(12)),
+            ]
         }
         #[inline(always)]
         unsafe fn vstore(p: *mut f32, v: Self::V) {
@@ -776,7 +842,14 @@ mod arm {
         }
         #[inline(always)]
         fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
-            unsafe { [vfmaq_f32(c[0], a[0], b[0]), vfmaq_f32(c[1], a[1], b[1]), vfmaq_f32(c[2], a[2], b[2]), vfmaq_f32(c[3], a[3], b[3])] }
+            unsafe {
+                [
+                    vfmaq_f32(c[0], a[0], b[0]),
+                    vfmaq_f32(c[1], a[1], b[1]),
+                    vfmaq_f32(c[2], a[2], b[2]),
+                    vfmaq_f32(c[3], a[3], b[3]),
+                ]
+            }
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
@@ -845,7 +918,10 @@ mod wasm {
                     (i32x4_splat(p.read_unaligned()), i32x4_splat(p.add(1).read_unaligned()))
                 };
                 for q in 0..4 {
-                    acc[r][q] = i32x4_add(acc[r][q], i32x4_add(i32x4_dot_i16x8(we[q], be), i32x4_dot_i16x8(wo[q], bo)));
+                    acc[r][q] = i32x4_add(
+                        acc[r][q],
+                        i32x4_add(i32x4_dot_i16x8(we[q], be), i32x4_dot_i16x8(wo[q], bo)),
+                    );
                 }
             }
         }
@@ -868,7 +944,12 @@ mod wasm {
         type V = [v128; 4];
         #[inline(always)]
         unsafe fn vload(p: *const f32) -> Self::V {
-            [v128_load(p as *const v128), v128_load(p.add(4) as *const v128), v128_load(p.add(8) as *const v128), v128_load(p.add(12) as *const v128)]
+            [
+                v128_load(p as *const v128),
+                v128_load(p.add(4) as *const v128),
+                v128_load(p.add(8) as *const v128),
+                v128_load(p.add(12) as *const v128),
+            ]
         }
         #[inline(always)]
         unsafe fn vstore(p: *mut f32, v: Self::V) {

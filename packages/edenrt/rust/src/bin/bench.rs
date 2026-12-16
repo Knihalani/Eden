@@ -13,7 +13,9 @@ use edenrt::model::{Isa, Model, Store};
 use std::time::Instant;
 
 fn rd_u32(b: &[u8], o: &mut usize, n: usize) -> Vec<u32> {
-    let v = (0..n).map(|i| u32::from_le_bytes(b[*o + 4 * i..*o + 4 * i + 4].try_into().unwrap())).collect();
+    let v = (0..n)
+        .map(|i| u32::from_le_bytes(b[*o + 4 * i..*o + 4 * i + 4].try_into().unwrap()))
+        .collect();
     *o += 4 * n;
     v
 }
@@ -40,15 +42,27 @@ fn read_toks(path: &str, magic: &[u8; 4]) -> Toks {
     let mut ident = vec![];
     if magic == b"EDRS" {
         o = o.div_ceil(8) * 8;
-        ident = (0..nt).map(|i| i64::from_le_bytes(b[o + 8 * i..o + 8 * i + 8].try_into().unwrap())).collect();
+        ident = (0..nt)
+            .map(|i| i64::from_le_bytes(b[o + 8 * i..o + 8 * i + 8].try_into().unwrap()))
+            .collect();
     }
-    Toks { seq_off, bag_off, ids, seg, ident }
+    Toks {
+        seq_off,
+        bag_off,
+        ids,
+        seg,
+        ident,
+    }
 }
 
 fn peak_rss_mb() -> f64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(|l| l.split_whitespace().nth(1).unwrap().parse::<f64>().unwrap()))
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM"))
+                .map(|l| l.split_whitespace().nth(1).unwrap().parse::<f64>().unwrap())
+        })
         .map(|kb| kb / 1024.0)
         .unwrap_or(f64::NAN)
 }
@@ -81,11 +95,13 @@ fn main() {
             }
             let n = t.seq_off.len() - 1;
             let mut out = vec![0f32; n];
-            m.link_logits(&t.ids, &t.bag_off, &t.seq_off, &t.seg, threads, &mut out).unwrap(); // warm-up
+            m.link_logits(&t.ids, &t.bag_off, &t.seq_off, &t.seg, threads, &mut out)
+                .unwrap(); // warm-up
             let mut best = f64::MAX;
             for _ in 0..reps {
                 let s = Instant::now();
-                m.link_logits(&t.ids, &t.bag_off, &t.seq_off, &t.seg, threads, &mut out).unwrap();
+                m.link_logits(&t.ids, &t.bag_off, &t.seq_off, &t.seg, threads, &mut out)
+                    .unwrap();
                 best = best.min(s.elapsed().as_secs_f64());
             }
             // The same pairs grouped by request: the prefix is each pair's leading segment-0 tokens.
@@ -94,7 +110,14 @@ fn main() {
                 let (a, b) = (t.seq_off[i] as usize, t.seq_off[i + 1] as usize);
                 let p = t.seg[a..b].iter().take_while(|&&s| s == 0).count();
                 let ids = &t.ids[t.bag_off[a] as usize..t.bag_off[a + p] as usize];
-                (p, ids.to_vec(), t.bag_off[a..=a + p].iter().map(|&x| x - t.bag_off[a]).collect::<Vec<_>>())
+                (
+                    p,
+                    ids.to_vec(),
+                    t.bag_off[a..=a + p]
+                        .iter()
+                        .map(|&x| x - t.bag_off[a])
+                        .collect::<Vec<_>>(),
+                )
             };
             let mut i = 0;
             while i < n {
@@ -124,12 +147,19 @@ fn main() {
                         }
                         io.push((bo.len() - 1) as u32);
                     }
-                    m.link_logits_request(&pids, &pbo, &ids, &bo, &io, threads, &mut out2[g0..g1]).unwrap();
+                    m.link_logits_request(&pids, &pbo, &ids, &bo, &io, threads, &mut out2[g0..g1])
+                        .unwrap();
                 }
                 best_req = best_req.min(s.elapsed().as_secs_f64());
             }
             #[cfg(feature = "prof")]
-            eprintln!("phases (s, last thread): qkv {:.3} attn {:.3} out {:.3} ffn {:.3}", edenrt::model::prof::dump()[0], edenrt::model::prof::dump()[1], edenrt::model::prof::dump()[2], edenrt::model::prof::dump()[3]);
+            eprintln!(
+                "phases (s, last thread): qkv {:.3} attn {:.3} out {:.3} ffn {:.3}",
+                edenrt::model::prof::dump()[0],
+                edenrt::model::prof::dump()[1],
+                edenrt::model::prof::dump()[2],
+                edenrt::model::prof::dump()[3]
+            );
             let maxdiff = out.iter().zip(&out2).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
             if let Some(p) = arg(&args, "--out") {
                 let bytes: Vec<u8> = out.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -154,7 +184,17 @@ fn main() {
             let mut best_enc = f64::MAX;
             for r in 0..reps.max(1) + 1 {
                 let s = Instant::now();
-                m.rec_encode_items(&it.ids, &it.bag_off, &it.seq_off, &it.seg, &it.ident, threads, &mut vecs, &mut scales).unwrap();
+                m.rec_encode_items(
+                    &it.ids,
+                    &it.bag_off,
+                    &it.seq_off,
+                    &it.seg,
+                    &it.ident,
+                    threads,
+                    &mut vecs,
+                    &mut scales,
+                )
+                .unwrap();
                 if r > 0 {
                     best_enc = best_enc.min(s.elapsed().as_secs_f64());
                 }
@@ -166,11 +206,25 @@ fn main() {
             for q in 0..nq {
                 let (a, b) = (rq.seq_off[q] as usize, rq.seq_off[q + 1] as usize);
                 let mut v = vec![0f32; (b - a) * d];
-                m.rec_encode(&rq.ids, &rq.bag_off, &rq.seq_off[q..=q + 1], &rq.seg, &rq.ident, 0, 1, &mut v).unwrap();
+                m.rec_encode(
+                    &rq.ids,
+                    &rq.bag_off,
+                    &rq.seq_off[q..=q + 1],
+                    &rq.seg,
+                    &rq.ident,
+                    0,
+                    1,
+                    &mut v,
+                )
+                .unwrap();
                 reqs.push(v);
             }
             let enc_req_ms = s.elapsed().as_secs_f64() * 1e3 / nq as f64;
-            let store = Store { vecs: &vecs, scales: &scales, offs: &it.seq_off };
+            let store = Store {
+                vecs: &vecs,
+                scales: &scales,
+                offs: &it.seq_off,
+            };
             let mut sc = vec![0f32; n];
             let mut best_ms = f64::MAX;
             for _ in 0..reps {
@@ -197,7 +251,11 @@ fn main() {
                 ssc.extend_from_slice(&scales[a..b]);
                 soff.push(ssc.len() as u32);
             }
-            let sstore = Store { vecs: &svecs, scales: &ssc, offs: &soff };
+            let sstore = Store {
+                vecs: &svecs,
+                scales: &ssc,
+                offs: &soff,
+            };
             let mut ssco = vec![0f32; syn];
             let nrq = reqs.len().min(8);
             let mut best_syn = f64::MAX;
@@ -222,12 +280,6 @@ fn main() {
                 best_ms * 1e3 / nq as f64, syn, ssc.len(), (svecs.len() + 4 * ssc.len() + 4 * soff.len()) as f64 / 1048576.0,
                 best_syn * 1e3 / nrq as f64, peak_rss_mb()
             );
-        }
-        #[cfg(target_arch = "x86_64")]
-        Some("probe-attn") => {
-            let n: usize = args[2].parse().unwrap();
-            let t = unsafe { edenrt::model::probe_attention(n, 2000) };
-            println!("attention n={n}: {:.1} us per layer", t * 1e6);
         }
         _ => {
             eprintln!("usage: edenrt-bench link MODEL PAIRS.bin | rec MODEL ITEMS.bin REQS.bin  [--threads N] [--isa NAME] [--reps R]");

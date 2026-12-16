@@ -167,7 +167,14 @@ pub unsafe extern "C" fn edenrt_link_score(
 ) -> i32 {
     let so = sl(seq_off, n_seq + 1);
     let nt = so.last().copied().unwrap_or(0) as usize;
-    st((*m).link_logits(sl(ids, n_ids), sl(bag_off, nt + 1), so, sl(seg, nt), threads as usize, sm(out, n_seq)))
+    st((*m).link_logits(
+        sl(ids, n_ids),
+        sl(bag_off, nt + 1),
+        so,
+        sl(seg, nt),
+        threads as usize,
+        sm(out, n_seq),
+    ))
 }
 
 /// Linker logits for one request prefix against `n_items` items (see `Model::link_logits_request`).
@@ -292,6 +299,17 @@ pub unsafe extern "C" fn edenrt_maxsim_all(
     let d = (*m).h.dim;
     let io = sl(item_off, n_items + 1);
     let nt = io.last().copied().unwrap_or(0) as usize;
-    let store = Store { vecs: sl(vecs, nt * d), scales: sl(scales, nt), offs: io };
-    st(model::maxsim_all((*m).isa, d, sl(req, tq * d), &store, threads as usize, sm(out, n_items)))
+    let store = Store {
+        vecs: sl(vecs, nt * d),
+        scales: sl(scales, nt),
+        offs: io,
+    };
+    st(model::maxsim_all(
+        (*m).isa,
+        d,
+        sl(req, tq * d),
+        &store,
+        threads as usize,
+        sm(out, n_items),
+    ))
 }

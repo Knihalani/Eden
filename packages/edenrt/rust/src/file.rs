@@ -80,8 +80,14 @@ pub struct TensorInfo {
 /// The file's bytes: a read-only private mapping where available, else one aligned heap buffer.
 pub enum Bytes {
     #[cfg(all(unix, target_pointer_width = "64"))]
-    Mapped { ptr: *mut u8, len: usize },
-    Owned { buf: Vec<u64>, len: usize },
+    Mapped {
+        ptr: *mut u8,
+        len: usize,
+    },
+    Owned {
+        buf: Vec<u64>,
+        len: usize,
+    },
 }
 
 unsafe impl Send for Bytes {}
@@ -120,7 +126,16 @@ impl Bytes {
         #[cfg(all(unix, target_pointer_width = "64"))]
         if use_mmap && len > 0 {
             use std::os::fd::AsRawFd;
-            let p = unsafe { sys::mmap(std::ptr::null_mut(), len, sys::PROT_READ, sys::MAP_PRIVATE, f.as_raw_fd(), 0) };
+            let p = unsafe {
+                sys::mmap(
+                    std::ptr::null_mut(),
+                    len,
+                    sys::PROT_READ,
+                    sys::MAP_PRIVATE,
+                    f.as_raw_fd(),
+                    0,
+                )
+            };
             if p as isize != -1 && !p.is_null() {
                 return Ok(Bytes::Mapped { ptr: p as *mut u8, len });
             }
@@ -159,7 +174,9 @@ pub fn parse(b: &[u8]) -> Result<(Header, HashMap<String, TensorInfo>), String> 
     }
     let version = u32_at(b, 8);
     if version != VERSION {
-        return Err(format!("unsupported file version {version} (this runtime reads {VERSION})"));
+        return Err(format!(
+            "unsupported file version {version} (this runtime reads {VERSION})"
+        ));
     }
     let n = u32_at(b, 16) as usize;
     let dir = u32_at(b, 20) as usize;
@@ -195,10 +212,19 @@ pub fn parse(b: &[u8]) -> Result<(Header, HashMap<String, TensorInfo>), String> 
         let offset = u64_at(b, e + 80) as usize;
         let nbytes = u64_at(b, e + 88) as usize;
         let count: usize = shape.iter().product();
-        if count * dtype.size() != nbytes || offset % 64 != 0 || offset.checked_add(nbytes).is_none_or(|e| e > b.len()) {
+        if count * dtype.size() != nbytes || offset % 64 != 0 || offset.checked_add(nbytes).is_none_or(|e| e > b.len())
+        {
             return Err(format!("{name}: bad size, alignment or bounds"));
         }
-        t.insert(name, TensorInfo { dtype, shape, offset, nbytes });
+        t.insert(
+            name,
+            TensorInfo {
+                dtype,
+                shape,
+                offset,
+                nbytes,
+            },
+        );
     }
     Ok((h, t))
 }

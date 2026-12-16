@@ -42,3 +42,10 @@ def rec_worlds(R, L, test_path, max_worlds=None):
                 planted.append(idx[t["planted"]])
         out.append({"suite": w["suite"], "items": items, "reqs": reqs, "planted": planted})
     return out
+
+
+def rankall_pairs(L, test_path, n_tasks=1):
+    """One request against every item of the first hidden test world (spec_link's RANKALL), for the first n tasks."""
+    w = next(w for w in L.load(test_path, lambda s: s in L.TEST_SUITES) if w["variant"] == "hidden")
+    dirx = L.directory(w["items"])
+    return [L.encode(t["request"], it, w["now"], dirx) for t in w["tasks"][:n_tasks] for it in w["items"]]

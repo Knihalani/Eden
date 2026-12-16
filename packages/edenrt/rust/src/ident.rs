@@ -10,7 +10,9 @@ fn mt19937(seed: u32, out: &mut [u32]) {
     let mut st = [0u32; 625];
     st[0] = seed;
     for j in 1..(n + 398).min(624) {
-        st[j] = 1_812_433_253u32.wrapping_mul(st[j - 1] ^ (st[j - 1] >> 30)).wrapping_add(j as u32);
+        st[j] = 1_812_433_253u32
+            .wrapping_mul(st[j - 1] ^ (st[j - 1] >> 30))
+            .wrapping_add(j as u32);
     }
     for (i, o) in out.iter_mut().enumerate() {
         let y = (st[i] & 0x8000_0000) | (st[i + 1] & 0x7fff_ffff);

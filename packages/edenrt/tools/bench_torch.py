@@ -3,8 +3,8 @@
 Usage: python bench_torch.py link CKPT TEST_DUMP --threads N [--spec DIR]
        python bench_torch.py rec CKPT TEST_DUMP --threads N [--spec DIR] [--synthetic 100000]
 
-link: every linker test pair, scored (a) in padded batches of 64 as spec_link scores them and (b) one pair at a
-time (no padding). rec: the first hidden test world's items encoded in batches of 128 (spec_recall.encode), its
+link: every linker test pair (or, with --rankall, one request against every item of the first hidden world), scored
+(a) in padded batches of 64 and (b) one pair at a time (no padding). rec: the first hidden test world's items encoded in batches of 128 (spec_recall.encode), its
 requests encoded one at a time, MaxSim per request over all items as one padded fp32 einsum (padded tokens masked);
 the synthetic store repeats that padded 1,507-item tensor (the full 100,000-item tensor would not fit in memory), so
 it measures the same arithmetic per item.
@@ -21,7 +21,7 @@ import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from inputs import DEFAULT_SPEC, import_spec, link_pairs, rec_worlds  # noqa: E402
+from inputs import DEFAULT_SPEC, import_spec, link_pairs, rankall_pairs, rec_worlds  # noqa: E402
 
 
 def best_of(fn, reps):
@@ -46,12 +46,14 @@ def main():
     ap.add_argument("--spec", default=DEFAULT_SPEC)
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--synthetic", type=int, default=100_000)
+    ap.add_argument("--rankall", action="store_true", help="link: one request against every item of a world")
     a = ap.parse_args()
     torch.set_num_threads(a.threads)
     L, R = import_spec(a.spec)
     out = {"torch": torch.__version__, "threads": a.threads}
     if a.what == "link":
-        enc = [p[0] for p in link_pairs(L, a.test)]
+        enc = rankall_pairs(L, a.test) if a.rankall else [p[0] for p in link_pairs(L, a.test)]
+        out["inputs"] = "rankall" if a.rankall else "test pairs"
         t = time.perf_counter()
         net = L.Linker()
         net.load_state_dict(torch.load(a.ckpt, map_location="cpu"))

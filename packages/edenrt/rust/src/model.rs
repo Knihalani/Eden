@@ -41,9 +41,18 @@ impl Isa {
     }
 
     pub fn from_name(s: &str) -> Option<Isa> {
-        [Isa::Scalar, Isa::Sse41, Isa::Avx2, Isa::AvxVnni, Isa::Avx512Vnni, Isa::Neon, Isa::NeonDot, Isa::Wasm]
-            .into_iter()
-            .find(|i| i.name() == s)
+        [
+            Isa::Scalar,
+            Isa::Sse41,
+            Isa::Avx2,
+            Isa::AvxVnni,
+            Isa::Avx512Vnni,
+            Isa::Neon,
+            Isa::NeonDot,
+            Isa::Wasm,
+        ]
+        .into_iter()
+        .find(|i| i.name() == s)
     }
 
     /// Whether this ISA's kernels are compiled in and the CPU reports the features they need.
@@ -56,7 +65,9 @@ impl Isa {
             Isa::Avx2 => is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
             #[cfg(target_arch = "x86_64")]
             Isa::AvxVnni => {
-                is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("avxvnni")
+                is_x86_feature_detected!("avx2")
+                    && is_x86_feature_detected!("fma")
+                    && is_x86_feature_detected!("avxvnni")
             }
             #[cfg(target_arch = "x86_64")]
             Isa::Avx512Vnni => {
@@ -84,10 +95,18 @@ impl Isa {
                 return i;
             }
         }
-        [Isa::Avx512Vnni, Isa::AvxVnni, Isa::Avx2, Isa::Sse41, Isa::NeonDot, Isa::Neon, Isa::Wasm]
-            .into_iter()
-            .find(|i| i.supported())
-            .unwrap_or(Isa::Scalar)
+        [
+            Isa::Avx512Vnni,
+            Isa::AvxVnni,
+            Isa::Avx2,
+            Isa::Sse41,
+            Isa::NeonDot,
+            Isa::Neon,
+            Isa::Wasm,
+        ]
+        .into_iter()
+        .find(|i| i.supported())
+        .unwrap_or(Isa::Scalar)
     }
 }
 
@@ -154,7 +173,10 @@ impl Tensors<'_> {
     fn get<T>(&self, name: &str, dtype: DType, shape: &[usize]) -> Result<&'static [T], String> {
         let t = self.map.get(name).ok_or_else(|| format!("missing tensor {name}"))?;
         if t.dtype != dtype || t.shape != shape {
-            return Err(format!("{name}: expected {dtype:?} {shape:?}, file has {:?} {:?}", t.dtype, t.shape));
+            return Err(format!(
+                "{name}: expected {dtype:?} {shape:?}, file has {:?} {:?}",
+                t.dtype, t.shape
+            ));
         }
         // Offsets are multiples of 64 from an 8-byte-aligned (heap) or page-aligned (mapped) base.
         Ok(unsafe { std::slice::from_raw_parts(self.base.add(t.offset) as *const T, t.nbytes / dtype.size()) })
@@ -185,7 +207,10 @@ impl Model {
         };
         let (d, f) = (h.dim, h.ffn);
         if d == 0 || h.heads == 0 || d % h.heads != 0 || d % 16 != 0 || f % 16 != 0 || (d / h.heads) % 16 != 0 {
-            return Err(format!("unsupported shape: dim {d}, heads {}, ffn {f} (need multiples of 16)", h.heads));
+            return Err(format!(
+                "unsupported shape: dim {d}, heads {}, ffn {f} (need multiples of 16)",
+                h.heads
+            ));
         }
         if h.maxlen == 0 || h.maxlen > 4096 || h.layers == 0 || h.layers > 64 || h.n_seg < 2 || f > 4096 || d > 4096 {
             return Err("unsupported header values".into());
@@ -193,7 +218,10 @@ impl Model {
         if kind == Kind::Recall && (d > 224 || h.n_types == 0) {
             return Err("recall: dim must be <= 224 and n_types > 0".into());
         }
-        let ts = Tensors { base: bytes.as_slice().as_ptr(), map: &map };
+        let ts = Tensors {
+            base: bytes.as_slice().as_ptr(),
+            map: &map,
+        };
         let mut layers = Vec::new();
         for i in 0..h.layers {
             let p = |s: &str| format!("l{i}.{s}");
@@ -216,16 +244,52 @@ impl Model {
             emb_q: ts.get("emb.q", DType::I8, &[h.buckets, d])?,
             emb_s: ts.get("emb.s", DType::F32, &[h.buckets])?,
             pos: ts.get("pos", DType::F32, &[h.maxlen, d])?,
-            seg: ts.get(if kind == Kind::Linker { "seg" } else { "side" }, DType::F32, &[h.n_seg, d])?,
-            typ: if kind == Kind::Recall { ts.get("typ", DType::F32, &[h.n_types, d])? } else { empty },
-            id_in: if kind == Kind::Recall { ts.get::<f32>("id_in", DType::F32, &[1])?[0] } else { 0.0 },
-            id_out: if kind == Kind::Recall { ts.get::<f32>("id_out", DType::F32, &[1])?[0] } else { 0.0 },
+            seg: ts.get(
+                if kind == Kind::Linker { "seg" } else { "side" },
+                DType::F32,
+                &[h.n_seg, d],
+            )?,
+            typ: if kind == Kind::Recall {
+                ts.get("typ", DType::F32, &[h.n_types, d])?
+            } else {
+                empty
+            },
+            id_in: if kind == Kind::Recall {
+                ts.get::<f32>("id_in", DType::F32, &[1])?[0]
+            } else {
+                0.0
+            },
+            id_out: if kind == Kind::Recall {
+                ts.get::<f32>("id_out", DType::F32, &[1])?[0]
+            } else {
+                0.0
+            },
             layers,
-            norm_g: if kind == Kind::Linker { ts.get("norm.g", DType::F32, &[d])? } else { empty },
-            norm_b: if kind == Kind::Linker { ts.get("norm.b", DType::F32, &[d])? } else { empty },
-            head_w: if kind == Kind::Linker { ts.get("head.w", DType::F32, &[d])? } else { empty },
-            head_b: if kind == Kind::Linker { ts.get::<f32>("head.b", DType::F32, &[1])?[0] } else { 0.0 },
-            out: if kind == Kind::Recall { Some(ts.lin("out", d, d)?) } else { None },
+            norm_g: if kind == Kind::Linker {
+                ts.get("norm.g", DType::F32, &[d])?
+            } else {
+                empty
+            },
+            norm_b: if kind == Kind::Linker {
+                ts.get("norm.b", DType::F32, &[d])?
+            } else {
+                empty
+            },
+            head_w: if kind == Kind::Linker {
+                ts.get("head.w", DType::F32, &[d])?
+            } else {
+                empty
+            },
+            head_b: if kind == Kind::Linker {
+                ts.get::<f32>("head.b", DType::F32, &[1])?[0]
+            } else {
+                0.0
+            },
+            out: if kind == Kind::Recall {
+                Some(ts.lin("out", d, d)?)
+            } else {
+                None
+            },
             pool: Mutex::new(Vec::new()),
             _bytes: bytes,
         };
@@ -368,7 +432,17 @@ unsafe fn gemm<K: Kern, F: FnMut(usize, &[i32])>(
     let mut r0 = m0;
     while r0 < m1 {
         let mm = K::MR.min(m1 - r0);
-        K::dot::<false>(a.add(r0 * astr), astr, mm, lin.w.as_ptr(), lin.k, nb0, nb1, acc.as_mut_ptr(), w);
+        K::dot::<false>(
+            a.add(r0 * astr),
+            astr,
+            mm,
+            lin.w.as_ptr(),
+            lin.k,
+            nb0,
+            nb1,
+            acc.as_mut_ptr(),
+            w,
+        );
         for r in 0..mm {
             epi(r0 + r, &acc[r * w..(r + 1) * w]);
         }
@@ -431,7 +505,20 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
     let hd = d / heads;
     let nbd = d / 16;
     let astr = d * K::ABYTES;
-    let Scratch { x, tmp, qkv, ctx, kt, s, aq, asc, hq, hsc, acc, .. } = scr;
+    let Scratch {
+        x,
+        tmp,
+        qkv,
+        ctx,
+        kt,
+        s,
+        aq,
+        asc,
+        hq,
+        hsc,
+        acc,
+        ..
+    } = scr;
     let tmp = &mut tmp[..f.max(d) * MR_MAX];
 
     let t0 = tick!();
@@ -504,7 +591,17 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
             math::layernorm::<K>(&x[t * d..(t + 1) * d], l.ln2g, l.ln2b, &mut tmp[..d]);
             asc[r] = kern::quant_row::<K>(&tmp[..d], aq.as_mut_ptr().add(r * astr));
         }
-        K::dot::<false>(aq.as_ptr(), astr, mm, l.ff1.w.as_ptr(), d, 0, f / 16, acc.as_mut_ptr(), f);
+        K::dot::<false>(
+            aq.as_ptr(),
+            astr,
+            mm,
+            l.ff1.w.as_ptr(),
+            d,
+            0,
+            f / 16,
+            acc.as_mut_ptr(),
+            f,
+        );
         for r in 0..mm {
             let h = &mut tmp[r * f..(r + 1) * f];
             dequant::<K>(&acc[r * f..(r + 1) * f], &l.ff1, 0, asc[r], |c, v| h[c] = v);
@@ -645,7 +742,14 @@ impl PackedRequest {
                 w[((blk * (dim / 4) + k / 4) * 16 + l) * 4 + k % 4] = row[k];
             }
         }
-        PackedRequest { tq, nb, dim, w, comp, scale }
+        PackedRequest {
+            tq,
+            nb,
+            dim,
+            w,
+            comp,
+            scale,
+        }
     }
 }
 
@@ -723,7 +827,11 @@ isa_entries!(e_avx2, kern::Avx2, "avx2,fma");
 #[cfg(target_arch = "x86_64")]
 isa_entries!(e_avxvnni, kern::AvxVnni, "avx2,fma,avxvnni");
 #[cfg(target_arch = "x86_64")]
-isa_entries!(e_avx512, kern::Avx512Vnni, "avx512f,avx512bw,avx512vl,avx512vnni,avx2,fma");
+isa_entries!(
+    e_avx512,
+    kern::Avx512Vnni,
+    "avx512f,avx512bw,avx512vl,avx512vnni,avx2,fma"
+);
 #[cfg(target_arch = "aarch64")]
 isa_entries!(e_neon, kern::Neon, "neon");
 #[cfg(target_arch = "aarch64")]
@@ -763,7 +871,11 @@ impl<T> SyncPtr<T> {
 }
 
 pub fn resolve_threads(threads: usize, tasks: usize) -> usize {
-    let t = if threads == 0 { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) } else { threads };
+    let t = if threads == 0 {
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+    } else {
+        threads
+    };
     t.clamp(1, tasks.max(1))
 }
 
@@ -805,7 +917,10 @@ fn check_bags(m: &Model, ids: &[u32], bag_off: &[u32], t0: usize, t1: usize) -> 
             return Err(format!("bag offsets out of order or out of range at token {t}"));
         }
     }
-    if let Some(&bad) = ids[bag_off[t0] as usize..bag_off[t1] as usize].iter().find(|&&i| i as usize >= m.h.buckets) {
+    if let Some(&bad) = ids[bag_off[t0] as usize..bag_off[t1] as usize]
+        .iter()
+        .find(|&&i| i as usize >= m.h.buckets)
+    {
         return Err(format!("hash id {bad} >= buckets {}", m.h.buckets));
     }
     Ok(())
@@ -834,7 +949,15 @@ impl Model {
 
     /// Linker logits for `n` sequences: sequence i is tokens `seq_off[i]..seq_off[i+1]`, token t has hash ids
     /// `ids[bag_off[t]..bag_off[t+1]]` and segment `seg[t]`. Each sequence is processed at its own length.
-    pub fn link_logits(&self, ids: &[u32], bag_off: &[u32], seq_off: &[u32], seg: &[u8], threads: usize, out: &mut [f32]) -> Result<(), String> {
+    pub fn link_logits(
+        &self,
+        ids: &[u32],
+        bag_off: &[u32],
+        seq_off: &[u32],
+        seg: &[u8],
+        threads: usize,
+        out: &mut [f32],
+    ) -> Result<(), String> {
         self.need(Kind::Linker)?;
         let n = check_seqs(seq_off, bag_off, self.h.maxlen)?;
         let nt = seq_off[n] as usize;
@@ -849,7 +972,12 @@ impl Model {
         let o = SyncPtr(out.as_mut_ptr());
         par_for(self, n, threads, |i, s| {
             let (a, b) = (seq_off[i] as usize, seq_off[i + 1] as usize);
-            let q = LinkSeq { pre: &[], ids, bag_off: &bag_off[a..=b], seg: &seg[a..b] };
+            let q = LinkSeq {
+                pre: &[],
+                ids,
+                bag_off: &bag_off[a..=b],
+                seg: &seg[a..b],
+            };
             unsafe { *o.get().add(i) = link(self, &q, s) };
         });
         Ok(())
@@ -891,13 +1019,25 @@ impl Model {
         par_for(self, n, threads, |i, s| {
             let a = item_off[i] as usize;
             let b = (item_off[i + 1] as usize).min(a + self.h.maxlen - p);
-            let q = LinkSeq { pre: &pre, ids, bag_off: &bag_off[a..=b], seg: &ones[..b - a] };
+            let q = LinkSeq {
+                pre: &pre,
+                ids,
+                bag_off: &bag_off[a..=b],
+                seg: &ones[..b - a],
+            };
             unsafe { *o.get().add(i) = link(self, &q, s) };
         });
         Ok(())
     }
 
-    fn check_rec(&self, ids: &[u32], bag_off: &[u32], seq_off: &[u32], typ: &[u8], ident: &[i64]) -> Result<usize, String> {
+    fn check_rec(
+        &self,
+        ids: &[u32],
+        bag_off: &[u32],
+        seq_off: &[u32],
+        typ: &[u8],
+        ident: &[i64],
+    ) -> Result<usize, String> {
         self.need(Kind::Recall)?;
         let n = check_seqs(seq_off, bag_off, self.h.maxlen)?;
         let nt = seq_off[n] as usize;
@@ -905,7 +1045,10 @@ impl Model {
             return Err("type or identity array too short".into());
         }
         check_bags(self, ids, bag_off, seq_off[0] as usize, nt)?;
-        if typ[seq_off[0] as usize..nt].iter().any(|&t| t as usize >= self.h.n_types) {
+        if typ[seq_off[0] as usize..nt]
+            .iter()
+            .any(|&t| t as usize >= self.h.n_types)
+        {
             return Err("type id out of range".into());
         }
         Ok(n)
@@ -913,7 +1056,17 @@ impl Model {
 
     /// Recall: unit float vectors (n_tokens x D) for each sequence, written at its token offset.
     #[allow(clippy::too_many_arguments)]
-    pub fn rec_encode(&self, ids: &[u32], bag_off: &[u32], seq_off: &[u32], typ: &[u8], ident: &[i64], side: usize, threads: usize, out: &mut [f32]) -> Result<(), String> {
+    pub fn rec_encode(
+        &self,
+        ids: &[u32],
+        bag_off: &[u32],
+        seq_off: &[u32],
+        typ: &[u8],
+        ident: &[i64],
+        side: usize,
+        threads: usize,
+        out: &mut [f32],
+    ) -> Result<(), String> {
         let n = self.check_rec(ids, bag_off, seq_off, typ, ident)?;
         let d = self.h.dim;
         let t0 = seq_off[0] as usize;
@@ -924,7 +1077,13 @@ impl Model {
         let o = SyncPtr(out.as_mut_ptr());
         par_for(self, n, threads, |i, s| {
             let (a, b) = (seq_off[i] as usize, seq_off[i + 1] as usize);
-            let q = RecSeq { ids, bag_off: &bag_off[a..=b], typ: &typ[a..b], ident: &ident[a..b], side };
+            let q = RecSeq {
+                ids,
+                bag_off: &bag_off[a..=b],
+                typ: &typ[a..b],
+                ident: &ident[a..b],
+                side,
+            };
             let dst = unsafe { std::slice::from_raw_parts_mut(o.get().add((a - t0) * d), (b - a) * d) };
             unsafe { rec(self, &q, s, dst) };
         });
@@ -933,7 +1092,17 @@ impl Model {
 
     /// Recall, for storage: each token's unit vector as s8 with one scale (what the store holds per item).
     #[allow(clippy::too_many_arguments)]
-    pub fn rec_encode_items(&self, ids: &[u32], bag_off: &[u32], seq_off: &[u32], typ: &[u8], ident: &[i64], threads: usize, vecs: &mut [i8], scales: &mut [f32]) -> Result<(), String> {
+    pub fn rec_encode_items(
+        &self,
+        ids: &[u32],
+        bag_off: &[u32],
+        seq_off: &[u32],
+        typ: &[u8],
+        ident: &[i64],
+        threads: usize,
+        vecs: &mut [i8],
+        scales: &mut [f32],
+    ) -> Result<(), String> {
         let n = self.check_rec(ids, bag_off, seq_off, typ, ident)?;
         let d = self.h.dim;
         let t0 = seq_off[0] as usize;
@@ -945,7 +1114,13 @@ impl Model {
         let (ov, os) = (SyncPtr(vecs.as_mut_ptr()), SyncPtr(scales.as_mut_ptr()));
         par_for(self, n, threads, |i, s| {
             let (a, b) = (seq_off[i] as usize, seq_off[i + 1] as usize);
-            let q = RecSeq { ids, bag_off: &bag_off[a..=b], typ: &typ[a..b], ident: &ident[a..b], side: 1 };
+            let q = RecSeq {
+                ids,
+                bag_off: &bag_off[a..=b],
+                typ: &typ[a..b],
+                ident: &ident[a..b],
+                side: 1,
+            };
             let mut tmp = std::mem::take(&mut s.vout);
             unsafe { rec(self, &q, s, &mut tmp[..(b - a) * d]) };
             for t in 0..b - a {
@@ -964,7 +1139,14 @@ impl Model {
 }
 
 /// MaxSim of one request against every item of a store (no model needed beyond the dimension).
-pub fn maxsim_all(isa: Isa, dim: usize, req: &[f32], st: &Store, threads: usize, out: &mut [f32]) -> Result<(), String> {
+pub fn maxsim_all(
+    isa: Isa,
+    dim: usize,
+    req: &[f32],
+    st: &Store,
+    threads: usize,
+    out: &mut [f32],
+) -> Result<(), String> {
     if dim == 0 || dim % 16 != 0 || req.is_empty() || req.len() % dim != 0 || req.len() / dim > 4096 {
         return Err("request must be 1..=4096 rows of dim (a multiple of 16) floats".into());
     }
@@ -1010,27 +1192,4 @@ pub fn maxsim_all(isa: Isa, dim: usize, req: &[f32], st: &Store, threads: usize,
         });
     }
     Ok(())
-}
-
-
-/// Micro-benchmark of one attention layer's heads (4 x 48, `n` rows) with the AVX-512 instantiation (development).
-#[doc(hidden)]
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512vnni,avx2,fma")]
-pub unsafe fn probe_attention(n: usize, iters: usize) -> f64 {
-    let d = 192;
-    let qkv: Vec<f32> = (0..n * 3 * d).map(|i| ((i * 7919) % 1000) as f32 / 1000.0 - 0.5).collect();
-    let mut ctx = vec![0f32; n * d];
-    let np = n.div_ceil(16) * 16;
-    let mut kt = vec![0f32; 48 * np];
-    let mut s = vec![0f32; 8 * np];
-    let t = std::time::Instant::now();
-    for _ in 0..iters {
-        for hh in 0..4 {
-            let o = hh * 48;
-            math::attention_head::<kern::Avx512Vnni>(&qkv[o..], 3 * d, n, &qkv[d + o..], &qkv[2 * d + o..], 3 * d, n, 48, &mut ctx[o..], d, &mut kt, &mut s);
-        }
-    }
-    std::hint::black_box(&ctx);
-    t.elapsed().as_secs_f64() / iters as f64
 }
