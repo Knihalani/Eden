@@ -835,6 +835,37 @@ merged lanes and reciprocal-rank fusion. `spec_link.py` does the same for linker
 test-time averaging over renumbered name symbols (`TTA`). Five-member recall and three-member linker committees,
 trained with the generated data, are queued on the GPU.
 
+**A second generated set (GPU job 4).** The 7B writer was asked for minimal pairs: the fact's own text with one
+detail edited. It wrote 10,732 lines in 3 hours. In 32% of them the look-alike is the fact word for word, because
+the writer skipped the edit. Those lines teach the same text as relevant and as irrelevant; the generator and both
+trainers now drop them (the runs below still had them). The 14B labelled 8,000 lines and ranked the fact above
+the look-alike on 3,188 (40%). Training on both generated sets, all 192×4, 15k steps, ranks among all ~1,500
+items:
+
+| Run | data | AUROC vs look-alike | vs random | top 1 | top 10 | top 50 | top 100 | top 200 | median |
+|---|---|---|---|---|---|---|---|---|---|
+| G2 | both sets | **0.689** | 0.991 | 16% | 59% | 94% | 96% | 98% | 8 |
+| G2F | first set + the 3,188 the 14B ranks right | 0.667 | 0.987 | 15% | 57% | 92% | 97% | 98% | 8 |
+| **G2L** | as G2, no listwise loss | 0.673 | **0.997** | **24%** | **60%** | 94% | **99%** | **100%** | **7** |
+| G2P | as G2, from the pretrained body | 0.647 | 0.988 | 18% | 54% | 94% | 99% | 99% | 9 |
+| P (job 3, before) | first set, pretrained | 0.658 | 0.985 | | 51% | 92% | 95% | | 10 |
+
+G2L is the new best linker. On the four English suites it holds the fact in its top 20 for 96.5% of tasks and in
+its top 100 for all of them. Unions across models, per-lane cutoff:
+
+| Cutoff | G2L | G2L ∪ recall R | G2L ∪ G2 ∪ R | G2L ∪ G2 ∪ P ∪ R |
+|---|---|---|---|---|
+| top 3 | 40.2% | 56.7% | 59.8% | 62.9% |
+| top 10 | 59.8% | 74.2% | 78.4% | 82.5% |
+| top 20 | 73.2% | 81.4% | 84.5% | 90.7% |
+| top 50 | 93.8% | 94.8% | 96.9% | 97.9% |
+| top 100 | 99.0% | 99.0% | **100%** | 100% |
+
+Every remaining miss at 20 is in dev20a (natural, multilingual phrasing), apart from one: "bbq-clash-gala".
+Filtering by the teacher (G2F) did not help: with 60% of the lines marked unreliable, the filter mostly removed
+data. Pretraining (G2P) helped neither. Decoy AUROC per suite still spreads from 0.60 to 0.87; the look-alike
+remains the hard part.
+
 **The runtime** (`packages/edenrt`, details and tables in its README). A dependency-free Rust library with a Bun
 binding and a wasm build: int8 weights and per-token int8 activations, int8×int8→i32 kernels for avx512-vnni,
 avx-vnni, avx2 and sse4.1 chosen at runtime, fused LayerNorm/quantise/GEMM, a CLS-only last layer, and mmap'd
