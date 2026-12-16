@@ -30,7 +30,10 @@ Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|
      outputs, comma-separated, added to the training groups), INIT (a spec_pretrain.py checkpoint to start from),
      SOFT (1: train on the teacher's P(yes) from spec_gen.py --label), FILTER (1: drop
      generated lines where the teacher ranks the look-alike above the fact; abs: also require yes > 0.5 > no), DIR (0; 1: an ingest-time person -> organisation directory marks a named person's organisation in
-     items. Off: in its first run it ranked worse, 66% vs 80% at top 50, as the user's own company links everyone)
+     items. Off: in its first run it ranked worse, 66% vs 80% at top 50, as the user's own company links everyone),
+     TIME (1: temporal awareness, spec_time.py), AUX (0.3: weight of the diff-supervision loss: on a fact and its
+     look-alike, a token head must find the tokens where the two differ), DROP (0.05: item-token dropout),
+     PERMUTE (1: shuffle the numbering of shared-name symbols)
 """
 
 import json
@@ -131,6 +134,9 @@ def canon(text, shared, now_ord, year, now_wd):
 
 PUBLIC_MAIL = {"gmail", "googlemail", "outlook", "hotmail", "yahoo", "icloud", "live", "me", "proton", "aol"}
 USE_DIR = os.environ.get("DIR", "0") == "1"
+USE_TIME = os.environ.get("TIME", "1") == "1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import spec_time as T  # noqa: E402
 
 
 def orgkey(s):
@@ -194,6 +200,16 @@ def pair_tokens(request, item, now_ms, dirx=None):
             for o, v in orgs.items():
                 if o in body.lower().replace(" ", "") and o not in shared:
                     shared[o] = v
+    if USE_TIME:
+        # Temporal awareness (spec_time.py): dates as offsets AND relations to the request's target days, spans as
+        # in/out of them, the item's age and a calendar event's own day.
+        targets = T.target_days(request, now)
+        request = T.annotate(request, now, targets)
+        head = T.age_token(item.get("at"), now_ms)
+        ev = T.event_day(item, now)
+        if ev is not None:
+            head += f" #event{T._off(ev, now.toordinal())}{T._rel(ev, targets)}"
+        body = head + " " + T.annotate(body, now, targets)
     r = canon(request, shared, now.toordinal(), now.year, now.weekday())
     b = canon(body, shared, now.toordinal(), now.year, now.weekday())
     return toks(r), toks(b)
@@ -237,12 +253,14 @@ class Linker(nn.Module):
         self.norm = nn.LayerNorm(DIM)
         self.head = nn.Linear(DIM, 1)
 
-    def forward(self, flat, offsets, seg, mask):
+    def hidden(self, flat, offsets, seg, mask):
         B, L = seg.shape
         x = self.emb(flat, offsets).view(B, L, DIM)
         x = x + self.pos.weight[:L][None] + self.seg(seg)
-        x = self.enc(x, src_key_padding_mask=~mask)
-        return self.head(self.norm(x[:, 0])).squeeze(-1)
+        return self.enc(x, src_key_padding_mask=~mask)
+
+    def forward(self, flat, offsets, seg, mask):
+        return self.head(self.norm(self.hidden(flat, offsets, seg, mask)[:, 0])).squeeze(-1)
 
 
 def batchify(encoded):
@@ -354,25 +372,98 @@ def main():
     LR = float(os.environ.get("LR", "5e-4"))
     LW = float(os.environ.get("LISTWISE", "1.0"))
     PER = 6  # pairs per group: the positive and up to 5 negatives, the hard ones always in
-    opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
+    aux = nn.Linear(DIM, 1).to(DEVICE)  # the diff-supervision token head; training only, never saved
+    opt = torch.optim.AdamW(list(model.parameters()) + list(aux.parameters()), lr=LR, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=LR, total_steps=STEPS, pct_start=0.06)
+    # Diff supervision: on a fact and its look-alike (Eden's control worlds, or minimal pairs written by the teacher),
+    # the item tokens where the two differ are the ones that decide. A token head must find them.
+    AUX = float(os.environ.get("AUX", "0.3"))
+    DROP = float(os.environ.get("DROP", "0.05"))
+    PERMUTE = os.environ.get("PERMUTE", "1") == "1"
+    SAMPLE = os.environ.get("SAMPLE", "group")
+    diff = {}
+    if AUX > 0:
+        import difflib
+
+        def first_ids(e):
+            return [b[0] for b in e[0]]
+
+        n_pairs = 0
+        for g in groups:
+            decoys = [x for x in g["neg"] if x[1] == "decoy"]
+            for p in g["pos"]:
+                if not decoys:
+                    break
+                pa = first_ids(p[0])
+                best = max(decoys, key=lambda d: difflib.SequenceMatcher(None, pa, first_ids(d[0]), autojunk=False).ratio())
+                db = first_ids(best[0])
+                la, lb = [0.0] * len(pa), [0.0] * len(db)
+                for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, pa, db, autojunk=False).get_opcodes():
+                    if op != "equal":
+                        for i in range(i1, i2):
+                            la[i] = 1.0
+                        for j in range(j1, j2):
+                            lb[j] = 1.0
+                # Only item tokens carry a label, and only when the two differ in a few places (a minimal pair).
+                sa, sb = p[0][1], best[0][1]
+                if 0 < sum(la) <= 0.4 * sum(sa):
+                    diff[id(p[0])] = [v if sg == 1 else -1.0 for v, sg in zip(la, sa)]
+                    diff[id(best[0])] = [v if sg == 1 else -1.0 for v, sg in zip(lb, sb)]
+                    n_pairs += 1
+        print(f"diff supervision on {n_pairs} fact/look-alike pairs", flush=True)
+    SYM = [h("S@" + str(k)) for k in range(1, 7)]
+
+    def augment(e):
+        """Item-token dropout and a random renumbering of the shared-name symbols (robustness)."""
+        ids, seg = e
+        lab = diff.get(id(e))
+        if PERMUTE:
+            perm = SYM[:]
+            random.shuffle(perm)
+            remap = dict(zip(SYM, perm))
+            ids = [[remap.get(b[0], b[0])] if len(b) == 1 else b for b in ids]
+        if DROP > 0:
+            keep = [i for i in range(len(ids)) if seg[i] == 0 or random.random() >= DROP]
+            ids, seg = [ids[i] for i in keep], [seg[i] for i in keep]
+            lab = [lab[i] for i in keep] if lab else None
+        return (ids, seg), lab
+
+    allpos = [p for g in groups for p in g["pos"]]
+    allneg = [x for g in groups for x in g["neg"]]
     model.train()
     t0 = time.time()
     for step in range(STEPS):
         enc, y, gi = [], [], []
-        for j, g in enumerate(random.sample(groups, max(1, BATCH // PER))):
-            hard = [x for x in g["neg"] if x[1] in ("decoy", "cross")]
-            soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross")]
-            negs = random.sample(hard, min(len(hard), 3))
-            negs += random.sample(soft, min(len(soft), PER - 1 - len(negs)))
-            p = random.choice(g["pos"])
-            enc += [p[0]] + [x[0] for x in negs]
-            y += [p[1]] + [x[2] for x in negs]
-            gi += [j] * (1 + len(negs))
-        logits = model(*batchify(enc))
+        if SAMPLE == "flat":
+            # Run A's sampling: a quarter positives, the rest negatives from anywhere; binary loss only.
+            for p in random.sample(allpos, BATCH // 4):
+                enc.append(p[0]); y.append(p[1]); gi.append(-1)
+            for x in random.sample(allneg, BATCH - BATCH // 4):
+                enc.append(x[0]); y.append(x[2]); gi.append(-1)
+        else:
+            for j, g in enumerate(random.sample(groups, max(1, BATCH // PER))):
+                hard = [x for x in g["neg"] if x[1] in ("decoy", "cross")]
+                soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross")]
+                negs = random.sample(hard, min(len(hard), 3))
+                negs += random.sample(soft, min(len(soft), PER - 1 - len(negs)))
+                p = random.choice(g["pos"])
+                enc += [p[0]] + [x[0] for x in negs]
+                y += [p[1]] + [x[2] for x in negs]
+                gi += [j] * (1 + len(negs))
+        aug = [augment(e) for e in enc]
+        flat, off, seg, mask = batchify([a[0] for a in aug])
+        hid = model.hidden(flat, off, seg, mask)
+        logits = model.head(model.norm(hid[:, 0])).squeeze(-1)
         yt = torch.tensor(y, device=DEVICE)
         loss = F.binary_cross_entropy_with_logits(logits, yt)
-        if LW > 0:
+        if AUX > 0 and any(a[1] for a in aug):
+            Lmax = seg.shape[1]
+            lab = torch.tensor([(a[1] or []) + [-1.0] * (Lmax - len(a[1] or [])) for a in aug], device=DEVICE)
+            m = lab >= 0
+            if m.any():
+                tl = aux(model.norm(hid)).squeeze(-1)
+                loss = loss + AUX * F.binary_cross_entropy_with_logits(tl[m], lab[m])
+        if LW > 0 and SAMPLE != "flat":
             # Listwise: within each group the positive must outscore every one of its own negatives.
             git = torch.tensor(gi, device=DEVICE)
             lw = []
@@ -438,7 +529,7 @@ def main():
         print("planted rank among all items of its world:", res["rank"], flush=True)
         res["ranks"] = ranks
     json.dump(res, open(OUT, "w"), indent=1)
-    torch.save(model.state_dict(), OUT + ".pt")
+    torch.save(model.state_dict(), OUT + ".pt")  # the Linker only: the diff head is for training
 
 
 if __name__ == "__main__":
