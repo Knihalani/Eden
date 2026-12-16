@@ -741,6 +741,10 @@ Cost on this CPU: **0.9 ms per item at ingest, 6.5 ms per request to score all ~
 linker and ~500× cheaper per request, so it serves as the prefilter: its top 200 plus the key hits hold 92.8% of the
 facts, and the linker then reads ~300 candidates (~0.7 s on this CPU) instead of 1,500.
 
+Training it longer makes it worse, as with the linker: at 8,000 steps (training loss ~0.01) the top 50 falls from
+60.8% to 51.5% and the top 10 holds at 29.9%. It memorises the training templates. Both models need more varied
+data, not more steps.
+
 ## Not run here, and why
 
 Two mechanisms were left for phase 5 (local mode) instead of being run here. Both need the agent's own model
