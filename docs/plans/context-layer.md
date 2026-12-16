@@ -331,8 +331,8 @@ networks trained for one decision each, with no general language model on the de
 
 | Model | Job | Size | Cost on a CPU | Measured |
 |---|---|---|---|---|
-| Recall encoder | items encoded at ingest; every request scores every item (late interaction, identity tokens for people and days) | 8.8M params (9.2 MB int8) | 0.7 ms per item at ingest, 3.3 ms per request over 1,500 items (edenrt, one core) | 45% of hidden facts in its top 10, 69% in its top 50 |
-| Linker | reads (request, item) pairs with names and dates canonicalised to shared symbols | 14.4M params (14.9 MB int8) | 1.4 ms per pair on one core, 0.35 ms on four (edenrt) | 71% top 10, 96% top 50, 97% top 100 when scanning all items (median rank 5); with temporal tokens |
+| Recall encoder | items encoded at ingest; every request scores every item (late interaction, identity tokens for people and days) | 8.8M params (9.2 MB int8) | 0.7 ms per item at ingest, 3.3 ms per request over 1,500 items (edenrt, one core) | 40-44% of hidden facts in its top 10, 61-70% in its top 50, 71-78% in its top 100 (five seeds); five fused: 74% / 87% |
+| Linker | reads (request, item) pairs with names and dates canonicalised to shared symbols | 14.4M params (14.9 MB int8) | 1.4 ms per pair on one core, 0.35 ms on four (edenrt) | 56-71% top 10 (three seeds), 94-96% top 50, 97-99% top 100 when scanning all items (median rank 5-8); three averaged: median 4, 100% top 100 |
 | Keys | names, aliases, dates | none | lookups | as PoC O |
 
 Joined, they hold the hidden fact for **99% of test tasks at 50 candidates per lane (92% at 20)**, and 100% on the
