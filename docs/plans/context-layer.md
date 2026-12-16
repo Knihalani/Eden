@@ -326,6 +326,24 @@ let the agent's own model decide.**
 | Screen (optional) | in parallel with the agent's own model call | the local model drops candidates unrelated to the action (PoC Q, 3B: 10% of unrelated items pass at 90% of facts kept). It never blocks: its result is ready by `pre_tool_call` | hidden behind the agent's generation |
 | Decide | the agent's next model call | surviving candidates go out as one-line facts with handles (~15 tokens each, ≤ 6 per acting call) at `pre_tool_call` / the proxy's tail; **the agent's own model** decides what changes the action | tokens, not a model call |
 
+**Eden's own models, trained from scratch (PoC R).** The 3B card and screen model can be replaced by small
+networks trained for one decision each, with no general language model on the device:
+
+| Model | Job | Size | Cost on a CPU | Measured |
+|---|---|---|---|---|
+| Recall encoder | items encoded at ingest; every request scores every item (late interaction, identity tokens for people and days) | 8.8M params | ~1 ms per item at ingest; 4–18 ms per request over 1,500 items | 45% of hidden facts in its top 10, 69% in its top 50 |
+| Linker | reads (request, item) pairs with names and dates canonicalised to shared symbols | 14.4M params (~15 MB int8) | under 1 ms per pair on a GPU, 2–6 ms on one CPU core | 51% top 10, 92% top 50, 95% top 100 when scanning all items |
+| Keys | names, aliases, dates | none | lookups | as PoC O |
+
+Joined, they hold the hidden fact for **99% of test tasks at 50 candidates per lane (92% at 20)**, and 100% on the
+English worlds. They are trained on Eden's simulated worlds plus lines written by an open 7B model, never on the
+test worlds. Their limit is the final pick: against a look-alike that differs by one detail, they score 0.66 AUROC,
+like the 3B model, while an open 14B scores 0.84. So the candidates still go to the agent's own model, which
+decides, and the device holds no model larger than ~15 MB.
+
+What decided the shape: bigger networks and longer training made results worse, because they memorise the
+templates. Varied training data raised every measure. Three hours of masked-word pretraining added little.
+
 **Without a screen model** (a phone, or a developer who opts out), the same path runs with candidates ordered by
 key strength and capped by the token budget. That is fast, but recall then depends on the cap.
 
