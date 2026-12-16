@@ -350,11 +350,13 @@ templates. Varied training data raised every measure. Three hours of masked-word
 or 286 KB as wasm. Against PyTorch on the same CPU it is 3.6× faster per pair on one core and 8× faster on four.
 It holds 19 MB resident instead of 420 MB and loads in 0.1 ms instead of ~150 ms, with AUROC within 0.001 of
 fp32. A linker pass over all 1,500 items of a world takes ~0.6 s on four cores. Over the recall encoder's top 200
-it takes ~70 ms, so the full pipeline runs inside a tool-call hook's budget. Two gaps remain before Eden ships it:
-- **Tokenisation is still in the Python trainers.** Canonicalisation, hashing and the temporal relations must
-  be ported to TypeScript or Rust.
-- **The recall store is uncompressed.** It keeps 128 int8 values per token, ~8.6 KB per item and 860 MB per 100k
-  items.
+it takes ~70 ms, so the full pipeline runs inside a tool-call hook's budget. Both pieces that kept it from running inside Eden are done:
+- **Tokenisation in TypeScript.** Canonicalisation, hashing and the temporal relations are ported, and give ids
+  identical to the Python trainers on every test pair, a training sample and 20,000 fuzz cases. That costs about
+  0.1 ms per pair.
+- **A compressed recall store.** Each item keeps the distinct centroids nearest its tokens as 2-byte codes. That
+  is ~130 bytes per item instead of ~9 KB, 13 MB per 100k items instead of 860 MB, and scoring is 3–5× faster
+  (59 ms over 100k items on one core). Ranks stay within noise of the uncompressed store.
 
 **Committees.** Tiny models trained from different starts miss different facts. The best of three recall encoders
 finds 85% of facts in its top 50, against 55–61% for any one. At an equal candidate budget the three still win by
