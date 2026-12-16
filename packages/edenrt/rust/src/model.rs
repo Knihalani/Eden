@@ -17,6 +17,7 @@ use std::sync::Mutex;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Isa {
     Scalar,
+    Sse41,
     Avx2,
     AvxVnni,
     Avx512Vnni,
@@ -29,6 +30,7 @@ impl Isa {
     pub fn name(self) -> &'static str {
         match self {
             Isa::Scalar => "scalar",
+            Isa::Sse41 => "sse4.1",
             Isa::Avx2 => "avx2",
             Isa::AvxVnni => "avx-vnni",
             Isa::Avx512Vnni => "avx512-vnni",
@@ -39,7 +41,7 @@ impl Isa {
     }
 
     pub fn from_name(s: &str) -> Option<Isa> {
-        [Isa::Scalar, Isa::Avx2, Isa::AvxVnni, Isa::Avx512Vnni, Isa::Neon, Isa::NeonDot, Isa::Wasm]
+        [Isa::Scalar, Isa::Sse41, Isa::Avx2, Isa::AvxVnni, Isa::Avx512Vnni, Isa::Neon, Isa::NeonDot, Isa::Wasm]
             .into_iter()
             .find(|i| i.name() == s)
     }
@@ -48,6 +50,8 @@ impl Isa {
     pub fn supported(self) -> bool {
         match self {
             Isa::Scalar => true,
+            #[cfg(target_arch = "x86_64")]
+            Isa::Sse41 => is_x86_feature_detected!("sse4.1"),
             #[cfg(target_arch = "x86_64")]
             Isa::Avx2 => is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
             #[cfg(target_arch = "x86_64")]
@@ -80,7 +84,7 @@ impl Isa {
                 return i;
             }
         }
-        [Isa::Avx512Vnni, Isa::AvxVnni, Isa::Avx2, Isa::NeonDot, Isa::Neon, Isa::Wasm]
+        [Isa::Avx512Vnni, Isa::AvxVnni, Isa::Avx2, Isa::Sse41, Isa::NeonDot, Isa::Neon, Isa::Wasm]
             .into_iter()
             .find(|i| i.supported())
             .unwrap_or(Isa::Scalar)
@@ -96,7 +100,6 @@ struct QLin {
     s: &'static [f32],
     sum: &'static [i32],
     b: &'static [f32],
-    n: usize,
     k: usize,
 }
 
@@ -163,7 +166,6 @@ impl Tensors<'_> {
             s: self.get(&format!("{p}.s"), DType::F32, &[n])?,
             sum: self.get(&format!("{p}.sum"), DType::I32, &[n])?,
             b: self.get(&format!("{p}.b"), DType::F32, &[n])?,
-            n,
             k,
         })
     }
@@ -185,7 +187,7 @@ impl Model {
         if d == 0 || h.heads == 0 || d % h.heads != 0 || d % 16 != 0 || f % 16 != 0 || (d / h.heads) % 16 != 0 {
             return Err(format!("unsupported shape: dim {d}, heads {}, ffn {f} (need multiples of 16)", h.heads));
         }
-        if h.maxlen == 0 || h.maxlen > 4096 || h.layers == 0 || h.layers > 64 || h.n_seg < 2 {
+        if h.maxlen == 0 || h.maxlen > 4096 || h.layers == 0 || h.layers > 64 || h.n_seg < 2 || f > 4096 || d > 4096 {
             return Err("unsupported header values".into());
         }
         if kind == Kind::Recall && (d > 224 || h.n_types == 0) {
@@ -266,6 +268,8 @@ pub struct Scratch {
     hsc: Vec<f32>,
     acc: Vec<i32>,
     idv: Vec<f32>,
+    /// Recall output rows before int8 storage.
+    vout: Vec<f32>,
     has_id: Vec<bool>,
     ids: HashMap<u32, Box<[f32]>>,
 }
@@ -283,13 +287,14 @@ impl Scratch {
             qkv: vec![0.0; l * 3 * d],
             ctx: vec![0.0; l * d],
             kt: vec![0.0; hd * lp],
-            s: vec![0.0; 4 * lp],
+            s: vec![0.0; 8 * lp],
             aq: vec![0; l * d * 2],
             asc: vec![0.0; l],
             hq: vec![0; MR_MAX * f * 2],
             hsc: vec![0.0; MR_MAX],
             acc: vec![0; MR_MAX * (3 * d).max(f).max(lp)],
             idv: vec![0.0; l * d],
+            vout: vec![0.0; l * d],
             has_id: vec![false; l],
             ids: HashMap::new(),
         }
@@ -382,6 +387,39 @@ fn dequant<K: Kern>(acc: &[i32], lin: &QLin, c0: usize, sa: f32, mut f: impl FnM
     }
 }
 
+// ------------------------------------------------------------------------------------------------ profiling (feature "prof")
+
+#[cfg(feature = "prof")]
+pub mod prof {
+    use std::cell::RefCell;
+    thread_local!(pub static T: RefCell<[f64; 8]> = const { RefCell::new([0.0; 8]) });
+    pub fn now() -> std::time::Instant {
+        std::time::Instant::now()
+    }
+    pub fn add(i: usize, t: std::time::Instant) {
+        T.with(|x| x.borrow_mut()[i] += t.elapsed().as_secs_f64());
+    }
+    pub fn dump() -> [f64; 8] {
+        T.with(|x| *x.borrow())
+    }
+}
+macro_rules! tick {
+    () => {{
+        #[cfg(feature = "prof")]
+        let t = prof::now();
+        #[cfg(not(feature = "prof"))]
+        let t = ();
+        t
+    }};
+}
+macro_rules! tock {
+    ($i:expr, $t:expr) => {{
+        #[cfg(feature = "prof")]
+        prof::add($i, $t);
+        let _ = $t;
+    }};
+}
+
 /// One pre-norm transformer encoder layer (torch.nn.TransformerEncoderLayer, norm_first, GELU) over `n` rows of
 /// `scr.x`. With `cls_only` only row 0 leaves the layer updated (queries, attention output and FFN for row 0 only;
 /// keys and values for every row).
@@ -396,6 +434,7 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
     let Scratch { x, tmp, qkv, ctx, kt, s, aq, asc, hq, hsc, acc, .. } = scr;
     let tmp = &mut tmp[..f.max(d) * MR_MAX];
 
+    let t0 = tick!();
     // LN1 -> int8, every row (keys and values need them all).
     for t in 0..n {
         math::layernorm::<K>(&x[t * d..(t + 1) * d], l.ln1g, l.ln1b, &mut tmp[..d]);
@@ -420,6 +459,8 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
         });
     }
 
+    tock!(0, t0);
+    let t0 = tick!();
     // Attention, exact softmax, per head.
     let nq = if cls_only { 1 } else { n };
     for hh in 0..heads {
@@ -440,6 +481,8 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
         );
     }
 
+    tock!(1, t0);
+    let t0 = tick!();
     // Output projection + residual.
     for t in 0..nq {
         asc[t] = kern::quant_row::<K>(&ctx[t * d..(t + 1) * d], aq.as_mut_ptr().add(t * astr));
@@ -449,6 +492,8 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
         dequant::<K>(a, &l.out, 0, asc[r], |c, v| row[c] += v);
     });
 
+    tock!(2, t0);
+    let t0 = tick!();
     // FFN, fused per block of MR rows: LN2 -> int8 -> W1 -> +b, GELU -> int8 -> W2 -> +b -> residual.
     let hstr = f * K::ABYTES;
     let mut r0 = 0;
@@ -475,6 +520,7 @@ unsafe fn layer<K: Kern>(m: &Model, l: &Layer, n: usize, cls_only: bool, scr: &m
         }
         r0 += mm;
     }
+    tock!(3, t0);
 }
 
 /// Linker: logit for one sequence.
@@ -608,21 +654,29 @@ impl PackedRequest {
 unsafe fn maxsim_fwd<K: Kern>(rq: &PackedRequest, st: &Store, i0: usize, i1: usize, acc: &mut [i32], out: &mut [f32]) {
     let d = rq.dim;
     let w = rq.nb * 16;
-    let mut best = [f32::NEG_INFINITY; 4096];
+    let mut best = [0f32; 4096];
     let best = &mut best[..w];
+    let comp = &rq.comp[..w];
+    let mut cf = [0f32; 4096];
+    let cf = &mut cf[..w];
+    for c in 0..w {
+        cf[c] = if K::OFFSET { comp[c] as f32 } else { 0.0 };
+    }
+    let vecs = st.vecs.as_ptr() as *const u8;
     for i in i0..i1 {
-        best.fill(f32::NEG_INFINITY);
         let (a, b) = (st.offs[i] as usize, st.offs[i + 1] as usize);
+        best.fill(f32::NEG_INFINITY);
         let mut t = a;
         while t < b {
             let mm = K::MR.min(b - t);
-            K::dot::<true>(st.vecs.as_ptr().add(t * d) as *const u8, d, mm, rq.w.as_ptr(), d, 0, rq.nb, acc.as_mut_ptr(), w);
+            K::dot::<true>(vecs.add(t * d), d, mm, rq.w.as_ptr(), d, 0, rq.nb, acc.as_mut_ptr(), w);
             for r in 0..mm {
                 let sd = st.scales[t + r];
                 let row = &acc[r * w..(r + 1) * w];
+                // (acc - comp) * sd, with comp exact in f32 (|comp| < 2^24).
                 for c in 0..w {
-                    let v = if K::OFFSET { row[c] - rq.comp[c] } else { row[c] };
-                    best[c] = best[c].max(v as f32 * sd);
+                    let v = (row[c] as f32 - cf[c]) * sd;
+                    best[c] = if v > best[c] { v } else { best[c] };
                 }
             }
             t += mm;
@@ -663,6 +717,8 @@ macro_rules! isa_entries {
 
 isa_entries!(e_scalar, kern::Scalar);
 #[cfg(target_arch = "x86_64")]
+isa_entries!(e_sse41, kern::Sse41, "sse4.1");
+#[cfg(target_arch = "x86_64")]
 isa_entries!(e_avx2, kern::Avx2, "avx2,fma");
 #[cfg(target_arch = "x86_64")]
 isa_entries!(e_avxvnni, kern::AvxVnni, "avx2,fma,avxvnni");
@@ -677,6 +733,8 @@ isa_entries!(e_wasm, kern::Wasm);
 
 fn entries(isa: Isa) -> (LinkFn, RecFn, MaxSimFn) {
     match isa {
+        #[cfg(target_arch = "x86_64")]
+        Isa::Sse41 => (e_sse41::link, e_sse41::rec, e_sse41::maxsim),
         #[cfg(target_arch = "x86_64")]
         Isa::Avx2 => (e_avx2::link, e_avx2::rec, e_avx2::maxsim),
         #[cfg(target_arch = "x86_64")]
@@ -888,13 +946,13 @@ impl Model {
         par_for(self, n, threads, |i, s| {
             let (a, b) = (seq_off[i] as usize, seq_off[i + 1] as usize);
             let q = RecSeq { ids, bag_off: &bag_off[a..=b], typ: &typ[a..b], ident: &ident[a..b], side: 1 };
-            let mut tmp = std::mem::take(&mut s.ctx);
+            let mut tmp = std::mem::take(&mut s.vout);
             unsafe { rec(self, &q, s, &mut tmp[..(b - a) * d]) };
             for t in 0..b - a {
                 let dst = unsafe { std::slice::from_raw_parts_mut(ov.get().add((a - t0 + t) * d), d) };
                 unsafe { *os.get().add(a - t0 + t) = kern::quant_s8(&tmp[t * d..(t + 1) * d], dst) };
             }
-            s.ctx = tmp;
+            s.vout = tmp;
         });
         Ok(())
     }
@@ -952,4 +1010,27 @@ pub fn maxsim_all(isa: Isa, dim: usize, req: &[f32], st: &Store, threads: usize,
         });
     }
     Ok(())
+}
+
+
+/// Micro-benchmark of one attention layer's heads (4 x 48, `n` rows) with the AVX-512 instantiation (development).
+#[doc(hidden)]
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512vnni,avx2,fma")]
+pub unsafe fn probe_attention(n: usize, iters: usize) -> f64 {
+    let d = 192;
+    let qkv: Vec<f32> = (0..n * 3 * d).map(|i| ((i * 7919) % 1000) as f32 / 1000.0 - 0.5).collect();
+    let mut ctx = vec![0f32; n * d];
+    let np = n.div_ceil(16) * 16;
+    let mut kt = vec![0f32; 48 * np];
+    let mut s = vec![0f32; 8 * np];
+    let t = std::time::Instant::now();
+    for _ in 0..iters {
+        for hh in 0..4 {
+            let o = hh * 48;
+            math::attention_head::<kern::Avx512Vnni>(&qkv[o..], 3 * d, n, &qkv[d + o..], &qkv[2 * d + o..], 3 * d, n, 48, &mut ctx[o..], d, &mut kt, &mut s);
+        }
+    }
+    std::hint::black_box(&ctx);
+    t.elapsed().as_secs_f64() / iters as f64
 }

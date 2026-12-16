@@ -117,7 +117,7 @@ pub unsafe extern "C" fn edenrt_info(m: *const Model, out: *mut u32) -> i32 {
     0
 }
 
-/// The kernel family in use ("avx512-vnni", "avx-vnni", "avx2", "neon-dotprod", "neon", "wasm-simd128", "scalar").
+/// The kernel family in use ("avx512-vnni", "avx-vnni", "avx2", "sse4.1", "neon-dotprod", "neon", "wasm-simd128", "scalar").
 ///
 /// # Safety
 /// `m` is a live model.
@@ -125,6 +125,7 @@ pub unsafe extern "C" fn edenrt_info(m: *const Model, out: *mut u32) -> i32 {
 pub unsafe extern "C" fn edenrt_isa(m: *const Model) -> *const c_char {
     match (*m).isa {
         Isa::Scalar => c"scalar".as_ptr(),
+        Isa::Sse41 => c"sse4.1".as_ptr(),
         Isa::Avx2 => c"avx2".as_ptr(),
         Isa::AvxVnni => c"avx-vnni".as_ptr(),
         Isa::Avx512Vnni => c"avx512-vnni".as_ptr(),

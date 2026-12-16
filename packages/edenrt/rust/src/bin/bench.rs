@@ -1,6 +1,6 @@
 //! Benchmarks on token files written by `tools/make_inputs.py`.
 //!
-//!   edenrt-bench link MODEL PAIRS.bin [--threads N] [--isa NAME] [--reps R] [--out LOGITS.f32]
+//!   edenrt-bench link MODEL PAIRS.bin [--threads N] [--isa NAME] [--reps R] [--limit N] [--out LOGITS.f32]
 //!   edenrt-bench rec MODEL ITEMS.bin REQS.bin [--threads N] [--isa NAME] [--reps R] [--synthetic N]
 //!
 //! Token files (little-endian):
@@ -75,7 +75,10 @@ fn main() {
     match args.get(1).map(|s| s.as_str()) {
         Some("link") => {
             let (m, load_ms) = load(&args[2], isa);
-            let t = read_toks(&args[3], b"EDLP");
+            let mut t = read_toks(&args[3], b"EDLP");
+            if let Some(lim) = arg(&args, "--limit").map(|s| s.parse::<usize>().unwrap()) {
+                t.seq_off.truncate(lim.min(t.seq_off.len() - 1) + 1);
+            }
             let n = t.seq_off.len() - 1;
             let mut out = vec![0f32; n];
             m.link_logits(&t.ids, &t.bag_off, &t.seq_off, &t.seg, threads, &mut out).unwrap(); // warm-up
@@ -109,11 +112,7 @@ fn main() {
                 let s = Instant::now();
                 for &(g0, g1) in &groups {
                     let (p, pids, pbo) = prefix(g0);
-                    let item_off: Vec<u32> = (g0..=g1)
-                        .map(|k| if k < g1 { t.seq_off[k] + p as u32 } else { t.seq_off[g1 - 1 + 1] })
-                        .collect();
-                    // item k: tokens seq_off[k]+p .. seq_off[k+1]; consecutive pairs are not contiguous, so score each
-                    // group as one call over per-item ranges by building offsets into a compacted copy.
+                    // The group's items (each pair's tokens after its prefix), compacted into one token list.
                     let mut bo = vec![0u32];
                     let mut ids = vec![];
                     let mut io = vec![0u32];
@@ -125,11 +124,12 @@ fn main() {
                         }
                         io.push((bo.len() - 1) as u32);
                     }
-                    let _ = item_off;
                     m.link_logits_request(&pids, &pbo, &ids, &bo, &io, threads, &mut out2[g0..g1]).unwrap();
                 }
                 best_req = best_req.min(s.elapsed().as_secs_f64());
             }
+            #[cfg(feature = "prof")]
+            eprintln!("phases (s, last thread): qkv {:.3} attn {:.3} out {:.3} ffn {:.3}", edenrt::model::prof::dump()[0], edenrt::model::prof::dump()[1], edenrt::model::prof::dump()[2], edenrt::model::prof::dump()[3]);
             let maxdiff = out.iter().zip(&out2).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
             if let Some(p) = arg(&args, "--out") {
                 let bytes: Vec<u8> = out.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -222,6 +222,12 @@ fn main() {
                 best_ms * 1e3 / nq as f64, syn, ssc.len(), (svecs.len() + 4 * ssc.len() + 4 * soff.len()) as f64 / 1048576.0,
                 best_syn * 1e3 / nrq as f64, peak_rss_mb()
             );
+        }
+        #[cfg(target_arch = "x86_64")]
+        Some("probe-attn") => {
+            let n: usize = args[2].parse().unwrap();
+            let t = unsafe { edenrt::model::probe_attention(n, 2000) };
+            println!("attention n={n}: {:.1} us per layer", t * 1e6);
         }
         _ => {
             eprintln!("usage: edenrt-bench link MODEL PAIRS.bin | rec MODEL ITEMS.bin REQS.bin  [--threads N] [--isa NAME] [--reps R]");

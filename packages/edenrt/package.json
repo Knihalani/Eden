@@ -1,0 +1,19 @@
+{
+  "name": "@eden/edenrt",
+  "version": "0.0.0",
+  "private": true,
+  "description": "On-device runtime for Eden's linker and recall encoder: int8 transformer kernels in Rust, no dependencies, bound with bun:ffi",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "bun": ">=1.2"
+  },
+  "scripts": {
+    "build": "cd rust && cargo build --release",
+    "test": "bun test ./src"
+  }
+}

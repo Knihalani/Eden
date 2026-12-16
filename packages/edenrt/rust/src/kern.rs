@@ -25,8 +25,21 @@ pub trait Kern: 'static {
     const ABYTES: usize;
     /// Prepared activations are stored as u8 = s8 + 128.
     const OFFSET: bool;
+    /// Query rows per attention register tile (16 keys or head columns wide).
+    const ATT_ROWS: usize = 4;
     /// The float FMA used by the float code (plain mul+add where FMA is not guaranteed).
     fn fma(a: f32, b: f32, c: f32) -> f32;
+    /// 16 f32 lanes in registers (one zmm, two ymm, four q / v128, or an array for scalar code).
+    type V: Copy;
+    /// # Safety
+    /// `p` is readable / writable for 16 floats.
+    unsafe fn vload(p: *const f32) -> Self::V;
+    /// # Safety
+    /// As `vload`.
+    unsafe fn vstore(p: *mut f32, v: Self::V);
+    fn vsplat(x: f32) -> Self::V;
+    /// a * b + c, lane-wise.
+    fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V;
     /// # Safety
     /// `a` holds `m` rows of `astride` bytes with `k` elements each (in the layout named by `RAW`), `w` the packed
     /// matrix with `k` columns and at least `nb1` blocks, `out` `m` rows of `ostride` i32 with room for
@@ -44,33 +57,14 @@ pub trait Kern: 'static {
     );
 }
 
-/// Writes one prepared activation element group of 4 quantised values.
-#[inline(always)]
-fn put4<K: Kern>(q: [i8; 4], dst: *mut u8) {
-    unsafe {
-        if K::ABYTES == 2 {
-            // i16 [q0, q2, q1, q3]: dword 0 = even k, dword 1 = odd k (see `Avx2`).
-            let d = dst as *mut i16;
-            d.write_unaligned(q[0] as i16);
-            d.add(1).write_unaligned(q[2] as i16);
-            d.add(2).write_unaligned(q[1] as i16);
-            d.add(3).write_unaligned(q[3] as i16);
-        } else if K::OFFSET {
-            for j in 0..4 {
-                *dst.add(j) = (q[j] as u8) ^ 0x80;
-            }
-        } else {
-            for j in 0..4 {
-                *dst.add(j) = q[j] as u8;
-            }
-        }
-    }
-}
-
 /// Quantises a float row to int8 with one scale (absmax / 127, round half to even) and writes it in `K`'s prepared
-/// layout. Returns the scale.
+/// layout: s8, u8 = s8 + 128 (`OFFSET`), or i16 groups [q0, q2, q1, q3] (`ABYTES == 2`). Returns the scale.
+///
+/// # Safety
+/// `x.len()` is a multiple of 4 and at most 4096; `dst` is writable for `x.len() * K::ABYTES` bytes.
 #[inline(always)]
-pub fn quant_row<K: Kern>(x: &[f32], dst: *mut u8) -> f32 {
+pub unsafe fn quant_row<K: Kern>(x: &[f32], dst: *mut u8) -> f32 {
+    let n = x.len();
     let mut mx = [0f32; 16];
     let chunks = x.chunks_exact(16);
     let rem = chunks.remainder();
@@ -86,16 +80,31 @@ pub fn quant_row<K: Kern>(x: &[f32], dst: *mut u8) -> f32 {
     for v in mx {
         amax = amax.max(v);
     }
-    let scale = amax / 127.0;
     let inv = if amax > 0.0 { 127.0 / amax } else { 0.0 };
-    for (g, c) in x.chunks_exact(4).enumerate() {
-        let mut q = [0i8; 4];
-        for j in 0..4 {
-            q[j] = (c[j] * inv).round_ties_even().clamp(-127.0, 127.0) as i8;
-        }
-        put4::<K>(q, unsafe { dst.add(g * 4 * K::ABYTES) });
+    let mut q = [0i8; 4096];
+    let q = &mut q[..n];
+    for (o, v) in q.iter_mut().zip(x) {
+        // |v * inv| <= 127 up to rounding; the clamp makes the unchecked conversion sound.
+        *o = unsafe { (v * inv).round_ties_even().clamp(-127.0, 127.0).to_int_unchecked::<i32>() } as i8;
     }
-    scale
+    unsafe {
+        if K::ABYTES == 2 {
+            let d = std::slice::from_raw_parts_mut(dst as *mut i16, n);
+            for (dg, qg) in d.chunks_exact_mut(4).zip(q.chunks_exact(4)) {
+                dg[0] = qg[0] as i16;
+                dg[1] = qg[2] as i16;
+                dg[2] = qg[1] as i16;
+                dg[3] = qg[3] as i16;
+            }
+        } else {
+            let d = std::slice::from_raw_parts_mut(dst, n);
+            let x = if K::OFFSET { 0x80u8 } else { 0 };
+            for (o, &v) in d.iter_mut().zip(q.iter()) {
+                *o = (v as u8) ^ x;
+            }
+        }
+    }
+    amax / 127.0
 }
 
 /// Plain s8 quantisation (the stored item vectors and the MaxSim request).
@@ -125,6 +134,27 @@ impl Kern for Scalar {
     fn fma(a: f32, b: f32, c: f32) -> f32 {
         a * b + c
     }
+    type V = [f32; 16];
+    #[inline(always)]
+    unsafe fn vload(p: *const f32) -> Self::V {
+        (p as *const [f32; 16]).read_unaligned()
+    }
+    #[inline(always)]
+    unsafe fn vstore(p: *mut f32, v: Self::V) {
+        (p as *mut [f32; 16]).write_unaligned(v)
+    }
+    #[inline(always)]
+    fn vsplat(x: f32) -> Self::V {
+        [x; 16]
+    }
+    #[inline(always)]
+    fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+        let mut o = c;
+        for l in 0..16 {
+            o[l] = a[l] * b[l] + c[l];
+        }
+        o
+    }
     #[inline(always)]
     unsafe fn dot<const RAW: bool>(
         a: *const u8,
@@ -137,30 +167,32 @@ impl Kern for Scalar {
         out: *mut i32,
         ostride: usize,
     ) {
+        // 64 independent lanes per 4-column group (lane i: output i / 4, column i % 4), summed by 4 at the end:
+        // contiguous and branch-free, so it auto-vectorises on any target with SIMD.
         for r in 0..m {
             let ar = a.add(r * astride) as *const i8;
             for nb in nb0..nb1 {
                 let wb = w.add(nb * k * 16);
-                let mut acc = [0i32; 16];
+                let mut acc = [0i32; 64];
                 for kk in 0..k / 4 {
-                    let av = [
-                        *ar.add(kk * 4) as i32,
-                        *ar.add(kk * 4 + 1) as i32,
-                        *ar.add(kk * 4 + 2) as i32,
-                        *ar.add(kk * 4 + 3) as i32,
+                    let a4 = [
+                        *ar.add(kk * 4) as i16,
+                        *ar.add(kk * 4 + 1) as i16,
+                        *ar.add(kk * 4 + 2) as i16,
+                        *ar.add(kk * 4 + 3) as i16,
                     ];
-                    let wg = wb.add(kk * 64);
-                    for (lane, acc) in acc.iter_mut().enumerate() {
-                        let wl = wg.add(lane * 4);
-                        *acc += av[0] * *wl as i32
-                            + av[1] * *wl.add(1) as i32
-                            + av[2] * *wl.add(2) as i32
-                            + av[3] * *wl.add(3) as i32;
+                    let wg = &*(wb.add(kk * 64) as *const [i8; 64]);
+                    // |a * w| <= 127 * 127 fits in i16 (16-bit multiplies vectorise on every SIMD ISA).
+                    for l in 0..16 {
+                        acc[4 * l] += (a4[0] * wg[4 * l] as i16) as i32;
+                        acc[4 * l + 1] += (a4[1] * wg[4 * l + 1] as i16) as i32;
+                        acc[4 * l + 2] += (a4[2] * wg[4 * l + 2] as i16) as i32;
+                        acc[4 * l + 3] += (a4[3] * wg[4 * l + 3] as i16) as i32;
                     }
                 }
                 let o = out.add(r * ostride + (nb - nb0) * 16);
-                for (l, v) in acc.iter().enumerate() {
-                    *o.add(l) = *v;
+                for l in 0..16 {
+                    *o.add(l) = acc[4 * l] + acc[4 * l + 1] + acc[4 * l + 2] + acc[4 * l + 3];
                 }
             }
         }
@@ -180,6 +212,112 @@ mod x86 {
     #[inline(always)]
     unsafe fn bcast(p: *const u8) -> __m256i {
         _mm256_set1_epi32((p as *const i32).read_unaligned())
+    }
+
+    /// SSE4.1 (x86 CPUs without AVX2, e.g. Atom / Celeron / Pentium Silver): `pmaddwd` on the same even/odd i16 split
+    /// as `Avx2`, 128 bits wide, 2 rows x 16 outputs per tile.
+    pub struct Sse41;
+
+    #[inline(always)]
+    unsafe fn sse_tile<const M: usize, const RAW: bool>(
+        a: *const u8,
+        astride: usize,
+        wb: *const i8,
+        k4: usize,
+        out: *mut i32,
+        ostride: usize,
+    ) {
+        let mut acc = [[_mm_setzero_si128(); 4]; M];
+        for kk in 0..k4 {
+            let mut we = [_mm_setzero_si128(); 4];
+            let mut wo = [_mm_setzero_si128(); 4];
+            for q in 0..4 {
+                let w = _mm_loadu_si128(wb.add(kk * 64 + q * 16) as *const __m128i);
+                we[q] = _mm_srai_epi16::<8>(_mm_slli_epi16::<8>(w));
+                wo[q] = _mm_srai_epi16::<8>(w);
+            }
+            for r in 0..M {
+                let (be, bo) = if RAW {
+                    let b = _mm_set1_epi32((a.add(r * astride + kk * 4) as *const i32).read_unaligned());
+                    (_mm_srai_epi16::<8>(_mm_slli_epi16::<8>(b)), _mm_srai_epi16::<8>(b))
+                } else {
+                    let p = a.add(r * astride + kk * 8) as *const i32;
+                    (_mm_set1_epi32(p.read_unaligned()), _mm_set1_epi32(p.add(1).read_unaligned()))
+                };
+                for q in 0..4 {
+                    acc[r][q] = _mm_add_epi32(acc[r][q], _mm_add_epi32(_mm_madd_epi16(we[q], be), _mm_madd_epi16(wo[q], bo)));
+                }
+            }
+        }
+        for r in 0..M {
+            for q in 0..4 {
+                _mm_storeu_si128(out.add(r * ostride + q * 4) as *mut __m128i, acc[r][q]);
+            }
+        }
+    }
+
+    impl Kern for Sse41 {
+        const NAME: &'static str = "sse4.1";
+        const MR: usize = 2;
+        const ABYTES: usize = 2;
+        const OFFSET: bool = false;
+        #[inline(always)]
+        fn fma(a: f32, b: f32, c: f32) -> f32 {
+            a * b + c
+        }
+        type V = [__m128; 4];
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            [_mm_loadu_ps(p), _mm_loadu_ps(p.add(4)), _mm_loadu_ps(p.add(8)), _mm_loadu_ps(p.add(12))]
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            for (i, x) in v.iter().enumerate() {
+                _mm_storeu_ps(p.add(4 * i), *x);
+            }
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            unsafe { [_mm_set1_ps(x); 4] }
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            unsafe {
+                let mut o = c;
+                for i in 0..4 {
+                    o[i] = _mm_add_ps(_mm_mul_ps(a[i], b[i]), c[i]);
+                }
+                o
+            }
+        }
+        #[inline(always)]
+        unsafe fn dot<const RAW: bool>(
+            a: *const u8,
+            astride: usize,
+            m: usize,
+            w: *const i8,
+            k: usize,
+            nb0: usize,
+            nb1: usize,
+            out: *mut i32,
+            ostride: usize,
+        ) {
+            let mut r = 0;
+            while r < m {
+                let mm = (m - r).min(2);
+                for nb in nb0..nb1 {
+                    let wb = w.add(nb * k * 16);
+                    let o = out.add(r * ostride + (nb - nb0) * 16);
+                    let ar = a.add(r * astride);
+                    if mm == 2 {
+                        sse_tile::<2, RAW>(ar, astride, wb, k / 4, o, ostride);
+                    } else {
+                        sse_tile::<1, RAW>(ar, astride, wb, k / 4, o, ostride);
+                    }
+                }
+                r += mm;
+            }
+        }
     }
 
     /// AVX2 without VNNI: i16 multiply-add (`vpmaddwd`), exact (no saturation). Weights are split into even/odd k
@@ -236,6 +374,24 @@ mod x86 {
         #[inline(always)]
         fn fma(a: f32, b: f32, c: f32) -> f32 {
             a.mul_add(b, c)
+        }
+        type V = [__m256; 2];
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            [_mm256_loadu_ps(p), _mm256_loadu_ps(p.add(8))]
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            _mm256_storeu_ps(p, v[0]);
+            _mm256_storeu_ps(p.add(8), v[1]);
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            unsafe { [_mm256_set1_ps(x); 2] }
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            unsafe { [_mm256_fmadd_ps(a[0], b[0], c[0]), _mm256_fmadd_ps(a[1], b[1], c[1])] }
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
@@ -304,6 +460,24 @@ mod x86 {
         #[inline(always)]
         fn fma(a: f32, b: f32, c: f32) -> f32 {
             a.mul_add(b, c)
+        }
+        type V = [__m256; 2];
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            [_mm256_loadu_ps(p), _mm256_loadu_ps(p.add(8))]
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            _mm256_storeu_ps(p, v[0]);
+            _mm256_storeu_ps(p.add(8), v[1]);
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            unsafe { [_mm256_set1_ps(x); 2] }
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            unsafe { [_mm256_fmadd_ps(a[0], b[0], c[0]), _mm256_fmadd_ps(a[1], b[1], c[1])] }
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
@@ -394,11 +568,29 @@ mod x86 {
     impl Kern for Avx512Vnni {
         const NAME: &'static str = "avx512-vnni";
         const MR: usize = 8;
+        const ATT_ROWS: usize = 8;
         const ABYTES: usize = 1;
         const OFFSET: bool = true;
         #[inline(always)]
         fn fma(a: f32, b: f32, c: f32) -> f32 {
             a.mul_add(b, c)
+        }
+        type V = __m512;
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            _mm512_loadu_ps(p)
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            _mm512_storeu_ps(p, v)
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            unsafe { _mm512_set1_ps(x) }
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            unsafe { _mm512_fmadd_ps(a, b, c) }
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
@@ -478,6 +670,25 @@ mod arm {
         fn fma(a: f32, b: f32, c: f32) -> f32 {
             a.mul_add(b, c)
         }
+        type V = [float32x4_t; 4];
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            [vld1q_f32(p), vld1q_f32(p.add(4)), vld1q_f32(p.add(8)), vld1q_f32(p.add(12))]
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            for (i, x) in v.iter().enumerate() {
+                vst1q_f32(p.add(4 * i), *x);
+            }
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            unsafe { [vdupq_n_f32(x); 4] }
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            unsafe { [vfmaq_f32(c[0], a[0], b[0]), vfmaq_f32(c[1], a[1], b[1]), vfmaq_f32(c[2], a[2], b[2]), vfmaq_f32(c[3], a[3], b[3])] }
+        }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
             a: *const u8,
@@ -547,6 +758,25 @@ mod arm {
         #[inline(always)]
         fn fma(a: f32, b: f32, c: f32) -> f32 {
             a.mul_add(b, c)
+        }
+        type V = [float32x4_t; 4];
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            [vld1q_f32(p), vld1q_f32(p.add(4)), vld1q_f32(p.add(8)), vld1q_f32(p.add(12))]
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            for (i, x) in v.iter().enumerate() {
+                vst1q_f32(p.add(4 * i), *x);
+            }
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            unsafe { [vdupq_n_f32(x); 4] }
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            unsafe { [vfmaq_f32(c[0], a[0], b[0]), vfmaq_f32(c[1], a[1], b[1]), vfmaq_f32(c[2], a[2], b[2]), vfmaq_f32(c[3], a[3], b[3])] }
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(
@@ -634,6 +864,29 @@ mod wasm {
         #[inline(always)]
         fn fma(a: f32, b: f32, c: f32) -> f32 {
             a * b + c
+        }
+        type V = [v128; 4];
+        #[inline(always)]
+        unsafe fn vload(p: *const f32) -> Self::V {
+            [v128_load(p as *const v128), v128_load(p.add(4) as *const v128), v128_load(p.add(8) as *const v128), v128_load(p.add(12) as *const v128)]
+        }
+        #[inline(always)]
+        unsafe fn vstore(p: *mut f32, v: Self::V) {
+            for (i, x) in v.iter().enumerate() {
+                v128_store(p.add(4 * i) as *mut v128, *x);
+            }
+        }
+        #[inline(always)]
+        fn vsplat(x: f32) -> Self::V {
+            [f32x4_splat(x); 4]
+        }
+        #[inline(always)]
+        fn vfma(a: Self::V, b: Self::V, c: Self::V) -> Self::V {
+            let mut o = c;
+            for i in 0..4 {
+                o[i] = f32x4_add(f32x4_mul(a[i], b[i]), c[i]);
+            }
+            o
         }
         #[inline(always)]
         unsafe fn dot<const RAW: bool>(

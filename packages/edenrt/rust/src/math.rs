@@ -92,7 +92,8 @@ pub fn gelu<K: Kern>(x: f32) -> f32 {
     0.5 * x * (1.0 + erf::<K>(x * std::f32::consts::FRAC_1_SQRT_2))
 }
 
-/// exp(x) for f32 (Cephes expf: range reduction by ln 2, degree-6 polynomial; ~1 ulp).
+/// exp(x) for f32 (Cephes expf: range reduction by ln 2, degree-6 polynomial; ~1 ulp). Branch-free and without
+/// float-to-int conversion (2^n is built by adding n to the bit pattern of 2^23 + 127), so loops of it vectorise.
 #[inline(always)]
 pub fn exp<K: Kern>(x: f32) -> f32 {
     let x = x.clamp(-87.0, 88.0);
@@ -106,7 +107,8 @@ pub fn exp<K: Kern>(x: f32) -> f32 {
     p = K::fma(p, r, 1.666_666_5e-1);
     p = K::fma(p, r, 5.000_000_1e-1);
     let p = K::fma(p * r, r, r) + 1.0;
-    let e = ((n as i32 + 127) as u32) << 23;
+    // n + 127 in [1, 254] lands in the low mantissa bits of 8388608.0 + 127 + n.
+    let e = ((n + 8_388_735.0).to_bits() & 0x00ff) << 23;
     p * f32::from_bits(e)
 }
 
@@ -118,20 +120,27 @@ pub fn softmax<K: Kern>(s: &mut [f32]) {
     let rem = ch.remainder();
     for c in ch {
         for l in 0..LANES {
-            mx[l] = mx[l].max(c[l]);
+            mx[l] = if c[l] > mx[l] { c[l] } else { mx[l] };
         }
     }
     let mut m = f32::NEG_INFINITY;
-    for v in rem {
-        m = m.max(*v);
+    for &v in rem.iter().chain(mx.iter()) {
+        m = if v > m { v } else { m };
     }
-    for v in mx {
-        m = m.max(v);
+    let mut acc = [0f32; LANES];
+    let mut ch = s.chunks_exact_mut(LANES);
+    for c in &mut ch {
+        for l in 0..LANES {
+            c[l] = exp::<K>(c[l] - m);
+            acc[l] += c[l];
+        }
     }
-    for v in s.iter_mut() {
+    let mut tot = 0f32;
+    for v in ch.into_remainder() {
         *v = exp::<K>(*v - m);
+        tot += *v;
     }
-    let inv = 1.0 / sum::<K>(s);
+    let inv = 1.0 / (tot + acc.iter().sum::<f32>());
     for v in s.iter_mut() {
         *v *= inv;
     }
@@ -141,10 +150,13 @@ pub fn softmax<K: Kern>(s: &mut [f32]) {
 ///
 /// `q` rows (stride `qs`) for the `nq` queries, `k`/`v` rows (stride `kvs`) for `n` keys; the head occupies `hd`
 /// columns starting at each pointer. Writes `nq` rows of `hd` values to `out` (stride `os`). `q` is already scaled
-/// by 1/sqrt(hd). `kt` is scratch of `hd * round_up(n, 16)` floats, `s` scratch of `4 * round_up(n, 16)` floats.
+/// by 1/sqrt(hd). `kt` is scratch of `hd * round_up(n, 16)` floats, `s` scratch of `8 * round_up(n, 16)` floats.
+///
+/// # Safety
+/// The slices cover the rows and columns named above; `hd % 16 == 0`.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub fn attention_head<K: Kern>(
+pub unsafe fn attention_head<K: Kern>(
     q: &[f32],
     qs: usize,
     nq: usize,
@@ -159,24 +171,34 @@ pub fn attention_head<K: Kern>(
     s: &mut [f32],
 ) {
     let np = n.div_ceil(16) * 16;
+    debug_assert!(kt.len() >= hd * np && s.len() >= 8 * np && hd % 16 == 0);
+    debug_assert!(q.len() >= (nq - 1) * qs + hd && k.len() >= (n - 1) * kvs + hd && v.len() >= (n - 1) * kvs + hd);
+    debug_assert!(out.len() >= (nq - 1) * os + hd);
     // K transposed: kt[d][j], zero-padded to np columns.
-    for d in 0..hd {
-        let row = &mut kt[d * np..(d + 1) * np];
-        for j in 0..n {
-            row[j] = k[j * kvs + d];
+    let ktp = kt.as_mut_ptr();
+    for j in 0..n {
+        let kr = k.as_ptr().add(j * kvs);
+        for d in 0..hd {
+            *ktp.add(d * np + j) = *kr.add(d);
         }
-        for x in &mut row[n..np] {
-            *x = 0.0;
+    }
+    for d in 0..hd {
+        for j in n..np {
+            *ktp.add(d * np + j) = 0.0;
         }
     }
     let mut i0 = 0;
     while i0 < nq {
-        let r = (nq - i0).min(4);
+        let r = (nq - i0).min(K::ATT_ROWS);
         match r {
-            4 => rows::<K, 4>(q, qs, i0, k, v, kvs, n, np, hd, out, os, kt, s),
-            3 => rows::<K, 3>(q, qs, i0, k, v, kvs, n, np, hd, out, os, kt, s),
-            2 => rows::<K, 2>(q, qs, i0, k, v, kvs, n, np, hd, out, os, kt, s),
-            _ => rows::<K, 1>(q, qs, i0, k, v, kvs, n, np, hd, out, os, kt, s),
+            8 => rows::<K, 8>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            7 => rows::<K, 7>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            6 => rows::<K, 6>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            5 => rows::<K, 5>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            4 => rows::<K, 4>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            3 => rows::<K, 3>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            2 => rows::<K, 2>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
+            _ => rows::<K, 1>(q, qs, i0, v, kvs, n, np, hd, out, os, kt, s),
         }
         i0 += r;
     }
@@ -184,11 +206,10 @@ pub fn attention_head<K: Kern>(
 
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn rows<K: Kern, const R: usize>(
+unsafe fn rows<K: Kern, const R: usize>(
     q: &[f32],
     qs: usize,
     i0: usize,
-    _k: &[f32],
     v: &[f32],
     kvs: usize,
     n: usize,
@@ -199,39 +220,38 @@ fn rows<K: Kern, const R: usize>(
     kt: &[f32],
     s: &mut [f32],
 ) {
+    let qp = q.as_ptr().add(i0 * qs);
+    let ktp = kt.as_ptr();
+    let sp = s.as_mut_ptr();
     // Scores: R query rows x 16 keys per register tile.
     for j0 in (0..np).step_by(16) {
-        let mut acc = [[0f32; 16]; R];
+        let mut acc = [K::vsplat(0.0); R];
         for d in 0..hd {
-            let kv: &[f32; 16] = kt[d * np + j0..d * np + j0 + 16].try_into().unwrap();
+            let kv = K::vload(ktp.add(d * np + j0));
             for r in 0..R {
-                let qv = q[(i0 + r) * qs + d];
-                for l in 0..16 {
-                    acc[r][l] = K::fma(qv, kv[l], acc[r][l]);
-                }
+                acc[r] = K::vfma(K::vsplat(*qp.add(r * qs + d)), kv, acc[r]);
             }
         }
         for r in 0..R {
-            s[r * np + j0..r * np + j0 + 16].copy_from_slice(&acc[r]);
+            K::vstore(sp.add(r * np + j0), acc[r]);
         }
     }
     for r in 0..R {
-        softmax::<K>(&mut s[r * np..r * np + n]);
+        softmax::<K>(std::slice::from_raw_parts_mut(sp.add(r * np), n));
     }
     // Context: R rows x 16 head columns per tile.
+    let vp = v.as_ptr();
+    let op = out.as_mut_ptr().add(i0 * os);
     for d0 in (0..hd).step_by(16) {
-        let mut acc = [[0f32; 16]; R];
+        let mut acc = [K::vsplat(0.0); R];
         for j in 0..n {
-            let vv: &[f32; 16] = v[j * kvs + d0..j * kvs + d0 + 16].try_into().unwrap();
+            let vv = K::vload(vp.add(j * kvs + d0));
             for r in 0..R {
-                let p = s[r * np + j];
-                for l in 0..16 {
-                    acc[r][l] = K::fma(p, vv[l], acc[r][l]);
-                }
+                acc[r] = K::vfma(K::vsplat(*sp.add(r * np + j)), vv, acc[r]);
             }
         }
         for r in 0..R {
-            out[(i0 + r) * os + d0..(i0 + r) * os + d0 + 16].copy_from_slice(&acc[r]);
+            K::vstore(op.add(r * os + d0), acc[r]);
         }
     }
 }
