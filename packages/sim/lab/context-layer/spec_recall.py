@@ -50,8 +50,9 @@ SPAN_DAYS = 14
 DEVICE = os.environ.get("DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
 BUCKETS = 1 << 16
 TYPES = {"word": 0, "name": 1, "org": 2, "day": 3, "amt": 4, "cls": 5}
-random.seed(3)
-torch.manual_seed(3)
+SEED = int(os.environ.get("SEED", "3"))
+random.seed(SEED)
+torch.manual_seed(SEED)
 
 
 def ident_vec(key):
@@ -188,10 +189,56 @@ def item_text(it, now_ms=None):
     return (age + it["title"] + "\n" + it["text"])[:900]
 
 
+def committee(paths, test_w, OUT):
+    """Score the test worlds with several saved encoders (different seeds or data) and fuse them.
+
+    Tiny encoders trained from different starts miss different facts, so a committee recalls far more than any
+    member. Reported per budget B: lanes (each member's top B/M, merged) and rrf (reciprocal-rank fusion's top B).
+    """
+    models = []
+    for p in paths:
+        m = Enc().to(DEVICE)
+        m.load_state_dict(torch.load(p, map_location=DEVICE))
+        models.append(m.eval())
+    M = len(models)
+    rows = []
+    with torch.no_grad():
+        for w in test_w:
+            if w["variant"] != "hidden":
+                continue
+            seqs = [tokenize(item_text(it, w["now"]), w["now"], False) for it in w["items"]]
+            Ds = [encode(m, seqs, 1) for m in models]
+            idx = {it["id"]: i for i, it in enumerate(w["items"])}
+            for t in w["tasks"]:
+                if t["planted"] not in idx:
+                    continue
+                q = tokenize(t["request"], w["now"], True)
+                pos = []
+                for m, D in zip(models, Ds):
+                    qq = encode(m, [q], 0)[0][0]
+                    s = torch.cat([maxsim(qq, d) for d in D]).cpu().numpy()
+                    pos.append(np.argsort(np.argsort(-s, kind="stable"), kind="stable") + 1)  # rank of every item
+                f = idx[t["planted"]]
+                rrf = sum(1.0 / (60 + r) for r in pos)
+                rows.append({"suite": w["suite"], "template": t["template"], "n": len(seqs),
+                             "member": [int(r[f]) for r in pos], "rrf": int((rrf > rrf[f]).sum()) + 1})
+    res = {"members": M}
+    for B in (10, 20, 50, 100):
+        per = -(-B // M)
+        res[f"lanes@{B}"] = float(np.mean([min(r["member"]) <= per for r in rows]))
+        res[f"rrf@{B}"] = float(np.mean([r["rrf"] <= B for r in rows]))
+        res[f"member@{B}"] = [float(np.mean([r["member"][k] <= B for r in rows])) for k in range(M)]
+    print(json.dumps(res, indent=1), flush=True)
+    res["ranks"] = rows
+    json.dump(res, open(OUT, "w"), indent=1)
+
+
 def main():
     TRAIN, TEST, OUT = sys.argv[1:4]
-    train_w = L.load(TRAIN, lambda s: s not in L.TEST_SUITES)
     test_w = L.load(TEST, lambda s: s in L.TEST_SUITES)
+    if os.environ.get("EVAL"):
+        return committee([p for p in os.environ["EVAL"].split(",") if p], test_w, OUT)
+    train_w = L.load(TRAIN, lambda s: s not in L.TEST_SUITES)
     test_templates = {t["template"] for w in test_w for t in w["tasks"]}
     tr = [e for e in L.examples(train_w, n_random=6) if e[2] not in test_templates]
     groups = {}

@@ -59,8 +59,8 @@ MAXLEN = int(os.environ.get("MAXLEN", "192"))
 DEVICE = os.environ.get("DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
 BUCKETS = 1 << 16
 TEST_SUITES = {"heldout", "heldout2", "heldout3", "heldout4", "dev20a"}
-random.seed(7)
-torch.manual_seed(7)
+random.seed(int(os.environ.get("SEED", "7")))
+torch.manual_seed(int(os.environ.get("SEED", "7")))
 
 # ---------------------------------------------------------------- canonicalisation
 
