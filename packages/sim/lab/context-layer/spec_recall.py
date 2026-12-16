@@ -38,12 +38,15 @@ import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spec_link as L  # noqa: E402  (shared parsing: names, dates, hashing)
+import spec_time as T  # noqa: E402  (multilingual dates, ranges, spans)
 
 DIM = int(os.environ.get("DIM", "128"))
 LAYERS = int(os.environ.get("LAYERS", "2"))
 STEPS = int(os.environ.get("STEPS", "4000"))
 GROUPS = int(os.environ.get("GROUPS", "16"))
 MAXLEN = int(os.environ.get("MAXLEN", "160"))
+USE_TIME = os.environ.get("TIME", "1") == "1"  # spec_time's days, ranges and spans; 0 = the first parser
+SPAN_DAYS = 14
 DEVICE = os.environ.get("DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
 BUCKETS = 1 << 16
 TYPES = {"word": 0, "name": 1, "org": 2, "day": 3, "amt": 4, "cls": 5}
@@ -65,8 +68,23 @@ def tokenize(text, now_ms, is_request):
 
     def day_token(o):
         return ([L.h("S#day")], "day", f"day:{o}")
-    # Resolve dates to absolute days.
     spans = []
+    if USE_TIME:
+        # Every day a date, range or until/by span covers becomes a day identity (up to a fortnight), so "away
+        # 4-9 Nov" meets a request about the 6th; a request also gets its implied days (tomorrow, next week).
+        n = now.toordinal()
+        for a, b, oa, ob, kind in T.spans(text, now):
+            if kind == "after":
+                ob = oa
+            days = list(range(oa, ob + 1))[:SPAN_DAYS] if 0 <= ob - oa else [oa]
+            spans.append((a, b, [day_token(o) for o in days]))
+        if is_request:
+            have = {o for *_, toks in spans for _, _, o in toks}
+            for o in sorted(T.target_days(text, now)):
+                if f"day:{o}" not in have:
+                    out.append(day_token(o))
+        return _finish(text, sorted(spans, key=lambda x: x[0]), out, known)
+    # Resolve dates to absolute days.
     for m in L.DATE_RE.finditer(text):
         o = L.day_of(m, now.toordinal(), now.year)
         if o is not None:
@@ -78,6 +96,10 @@ def tokenize(text, now_ms, is_request):
         o = now.toordinal() + (ahead if ahead or not is_request else 7)
         spans.append((m.start(), m.end(), day_token(o)))
     spans.sort()
+    return _finish(text, [(a, b, [tok]) for a, b, tok in spans], out, known)
+
+
+def _finish(text, spans, out, known):
     pos, pieces = 0, []
     for a, b, tok in spans:
         if a < pos:
@@ -88,7 +110,7 @@ def tokenize(text, now_ms, is_request):
     pieces.append((text[pos:], None))
     for chunk, tok in pieces:
         if tok:
-            out.append(tok)
+            out.extend(tok)
             continue
         for m in re.finditer(r"\S+@\S+|[£$€]\s?\d[\d,.]*|\w+|[^\w\s]", chunk):
             w = m.group(0)
@@ -161,8 +183,9 @@ def maxsim(q, d):
     return torch.einsum("qd,ntd->nqt", q, d).max(-1).values.sum(-1)
 
 
-def item_text(it):
-    return (it["title"] + "\n" + it["text"])[:900]
+def item_text(it, now_ms=None):
+    age = T.age_token(it.get("at"), now_ms) + " " if USE_TIME and now_ms else ""
+    return (age + it["title"] + "\n" + it["text"])[:900]
 
 
 def main():
@@ -187,8 +210,8 @@ def main():
                            "neg": [it(d["lookalike"]), it(d["related"])]})
     for g in groups:
         g["q"] = tokenize(g["req"], g["now"], True)
-        g["p"] = tokenize(item_text(g["pos"]), g["now"], False)
-        g["n"] = [tokenize(item_text(x), g["now"], False) for x in g["neg"]]
+        g["p"] = tokenize(item_text(g["pos"], g["now"]), g["now"], False)
+        g["n"] = [tokenize(item_text(x, g["now"]), g["now"], False) for x in g["neg"]]
     print(f"{len(groups)} training groups", flush=True)
 
     model = Enc().to(DEVICE)
@@ -223,7 +246,7 @@ def main():
             if w["variant"] != "hidden":
                 continue
             t0 = time.time()
-            seqs = [tokenize(item_text(it), w["now"], False) for it in w["items"]]
+            seqs = [tokenize(item_text(it, w["now"]), w["now"], False) for it in w["items"]]
             D = encode(model, seqs, 1)
             t_enc += time.time() - t0
             n_items += len(seqs)
