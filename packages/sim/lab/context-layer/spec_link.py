@@ -35,7 +35,9 @@ Env: DIM (192), LAYERS (4), STEPS (6000), BATCH (64), MAXLEN (192), DEVICE (cpu|
      look-alike, a token head must find the tokens where the two differ), DROP (0.05: item-token dropout),
      PERMUTE (1: shuffle the numbering of shared-name symbols), SAMPLE (group: each positive with its own negatives;
      flat: random positives and negatives), TTA (1: at test time, the mean over this many renumberings of the
-     shared-name symbols), EVAL (comma-separated saved .pt files: skip training and score their mean)
+     shared-name symbols), EVAL (comma-separated saved .pt files: skip training and score their mean),
+     MINED (spec_mine.py output: the recall encoder's top wrong items per training request, as negatives),
+     MINED_PER (4: how many of them per request), SEED (7)
 """
 
 import json
@@ -285,6 +287,10 @@ def load(path, keep):
     return [w for w in worlds if keep(w["suite"])]
 
 
+MINED = json.load(open(os.environ["MINED"])) if os.environ.get("MINED") else {}  # spec_mine.py output
+MINED_PER = int(os.environ.get("MINED_PER", "4"))  # mined negatives kept per request (best first)
+
+
 def examples(worlds, n_random=3):
     """(request, item, now, label, kind, template) from paired hidden/control worlds."""
     ctrl = {(w["suite"], w["seed"]): w for w in worlds if w["variant"] == "control"}
@@ -311,6 +317,9 @@ def examples(worlds, n_random=3):
             for o in random.sample([x for x in w["tasks"] if x["planted"] != t["planted"] and x["planted"] in by_id],
                                    min(2, len(w["tasks"]) - 1)):
                 out.append((*base, by_id[o["planted"]], 0, "cross", dirx))
+            for mid in MINED.get(f"{w['suite']}|{w['seed']}|{t['template']}", [])[:MINED_PER]:
+                if mid in by_id and mid not in planted:
+                    out.append((*base, by_id[mid], 0, "mined", dirx))
             for it in random.sample(pool, n_random):
                 out.append((*base, it, 0, "random", dirx))
     return out
@@ -447,8 +456,10 @@ def main():
         else:
             for j, g in enumerate(random.sample(groups, max(1, BATCH // PER))):
                 hard = [x for x in g["neg"] if x[1] in ("decoy", "cross")]
-                soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross")]
+                mined = [x for x in g["neg"] if x[1] == "mined"]
+                soft = [x for x in g["neg"] if x[1] not in ("decoy", "cross", "mined")]
                 negs = random.sample(hard, min(len(hard), 3))
+                negs += random.sample(mined, min(len(mined), 2, PER - 1 - len(negs)))
                 negs += random.sample(soft, min(len(soft), PER - 1 - len(negs)))
                 p = random.choice(g["pos"])
                 enc += [p[0]] + [x[0] for x in negs]
