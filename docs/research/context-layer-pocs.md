@@ -807,6 +807,34 @@ Training it longer makes it worse, as with the linker: at 8,000 steps (training 
 60.8% to 51.5% and the top 10 holds at 29.9%. It memorises the training templates. Both models need more varied
 data, not more steps.
 
+**Temporal awareness** (`spec_time.py`, `TIME=1` in both models). A model that sees dates as opaque tokens cannot
+tell "until 9 November" from "until 2 November". Each date becomes relations the network reads directly. The
+request's target days come from explicit dates, ranges, weekdays, today/tomorrow, (next) weekend, next week and "the
+28th", in eight languages. Every date in an item gets its offset from today and whether it falls on, before or
+after a target day (`#eqt`/`#ltt`/`#gtt`). Until/by/after/from-to spans get whether a target day falls inside them,
+and items carry their age. On real test pairs the signal is where it should be: the inset day planted on the
+requested Friday reads `#d3 #eqt`, its look-alike `#d17 #gtt`. In the recall encoder every day a span covers
+becomes a day identity, so "away 4-9 Nov" meets a request about the 6th. Measured effect on recall, CPU, Eden
+worlds only: none visible beyond noise (median 35 vs 33). The linker's measurement is queued on the GPU.
+
+**Committees of tiny encoders.** The two recall runs above (TIME on and off, otherwise equal) agree on few tasks.
+The same holds for a third run with the same settings, trained before the training dump was regenerated. Their
+misses are nearly independent, so the best rank of the fact across members is far better than any one member:
+
+| Recall encoders (8.8M each, Eden worlds only, CPU) | top 10 | top 50 | top 100 | median |
+|---|---|---|---|---|
+| one member (three runs) | 18-31% | 55-61% | 65-69% | 29-35 |
+| best of two | 47% | 75% | 86% | 11 |
+| best of three | 55% | **85%** | 92% | 7 |
+| three members, top 17 each (51 candidates) | | **67%** | | |
+
+At an equal budget of ~50 candidates, three members still beat one by ~8 points, for three times the encoding
+cost, which is still a few milliseconds. A committee of differently seeded tiny models is cheap variance
+reduction that a single large model cannot buy. `spec_recall.py` scores saved encoders as a committee (`EVAL=a.pt,b.pt`):
+merged lanes and reciprocal-rank fusion. `spec_link.py` does the same for linkers, averaging scores, and adds
+test-time averaging over renumbered name symbols (`TTA`). Five-member recall and three-member linker committees,
+trained with the generated data, are queued on the GPU.
+
 ## Not run here, and why
 
 Two mechanisms were left for phase 5 (local mode) instead of being run here. Both need the agent's own model
