@@ -914,7 +914,20 @@ linker's order is final. All 97 test requests over 7,627 items:
 Ingest costs 0.46 ms per item. Recall over all items costs 1.5 ms per request, and the linker everything else, a
 fifth of that in tokenising the pairs. Both stages are separately good. The end-to-end result is held back by one
 recall encoder handing over only 74% of facts at K=100. The linker alone ranks 57% into its top 10, against 47%
-here. The recall committee (85% at 50 for three members) is the fix this points to, and it is queued on the GPU.
+here. The recall committee is the fix this points to. Run in the same bench with the CPU encoders at hand, a
+committee helps but at an equal candidate budget less than the best-of-members figures above suggested. Those
+counted the fact's best rank in each member, whereas a real committee splits K between them:
+
+| Recall at K=100 | merge | recall holds the fact | final top 1 | top 10 | top 20 | median | ms per request |
+|---|---|---|---|---|---|---|---|
+| one encoder (TIME=1, codes) | | 74% | 21% | 47% | 61% | 12 | 60 |
+| two (+ TIME=0) | in turns | 79% | 21% | 54% | 65% | 8 | 60 |
+| two | reciprocal rank | **81%** | 21% | **55%** | **67%** | 9 | 58 |
+| three (+ an older run) | reciprocal rank | 79% | 22% | 54% | 66% | 10 | 66 |
+
+Recall for a second member costs about 1.5 ms per request. A second member is worth it; a third, not trained
+for this, was not. The members here were never trained to differ: the GPU job trains five seeds on the
+generated data and scores them as a committee.
 
 ## Not run here, and why
 
