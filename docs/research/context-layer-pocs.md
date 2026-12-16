@@ -901,6 +901,21 @@ the current code (TIME=1), top 10 is 31% vs 32% and top 50 is equal, with the pl
 average. The AVX2 path, the floor on any x86 laptop of the last decade, runs at 3.9 ms per pair. The scalar
 fallback is 55 ms per pair, and NEON is compile-checked but has not run on ARM hardware.
 
+**The whole path on device** (`tools/pipeline-bench.ts`, Bun, 4 cores, avx512-vnni). Every item is tokenised,
+encoded and stored as centroid codes at ingest (0.13 KB per item). Each request is encoded and scored by MaxSim
+against every item. The recall encoder's top K then go to the linker (the mined one above, CPU-trained), and the
+linker's order is final. All 97 test requests over 7,627 items:
+
+| K | recall holds the fact | final top 1 | top 3 | top 10 | top 20 | median | ms per request | of which linker |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 56% | 14% | 25% | 39% | 46% | 25 | 35 | 33 |
+| 100 | 74% | 21% | 33% | 47% | 61% | 12 | 60 | 59 |
+
+Ingest costs 0.46 ms per item. Recall over all items costs 1.5 ms per request, and the linker everything else, a
+fifth of that in tokenising the pairs. Both stages are separately good. The end-to-end result is held back by one
+recall encoder handing over only 74% of facts at K=100. The linker alone ranks 57% into its top 10, against 47%
+here. The recall committee (85% at 50 for three members) is the fix this points to, and it is queued on the GPU.
+
 ## Not run here, and why
 
 Two mechanisms were left for phase 5 (local mode) instead of being run here. Both need the agent's own model

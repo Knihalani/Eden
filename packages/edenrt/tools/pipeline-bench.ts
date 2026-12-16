@@ -3,10 +3,12 @@
  *   ingest:  item -> recall tokens -> int8 token vectors -> centroid codes (when the model has a codebook)
  *   request: recall tokens -> request vectors -> MaxSim over every item -> top K -> linker over those K -> order
  *
- *   bun packages/edenrt/tools/pipeline-bench.ts LINK.edrt REC.edrt TEST_DUMP.jsonl [--top 200] [--threads 4]
- *     [--link-time 0|1] [--rec-time 0|1]
+ *   bun packages/edenrt/tools/pipeline-bench.ts LINK.edrt REC.edrt[,REC2.edrt...] TEST_DUMP.jsonl [--top 200]
+ *     [--threads 4] [--link-time 0|1] [--rec-time 0|1[,0|1...]]
  *
- * `--link-time` / `--rec-time` must match the TIME each model was trained with. Prints JSON: where the planted fact
+ * Several recall models form a committee: the candidates are their orders taken in turn (first of each, then second
+ * of each, ...) until K distinct items. `--link-time` / `--rec-time` must match the TIME each model was trained with
+ * (one value for all recall models, or one per model). Prints JSON: where the planted fact
  * lands (recall's top K, then the linker's order of those K) and the time of each step.
  */
 import { readFileSync } from "node:fs";
@@ -30,17 +32,18 @@ const flag = (name: string, dflt: number): number => {
 };
 const [linkPath, recPath, dumpPath] = args;
 if (!linkPath || !recPath || !dumpPath) {
-  console.error("usage: pipeline-bench.ts LINK.edrt REC.edrt TEST_DUMP.jsonl [--top K] [--threads N]");
+  console.error("usage: pipeline-bench.ts LINK.edrt REC.edrt[,REC2.edrt...] TEST_DUMP.jsonl [--top K] [--threads N]");
   process.exit(2);
 }
 const TOP = flag("--top", 200);
 const THREADS = flag("--threads", 4);
 const linkOpts = { time: flag("--link-time", 1) === 1 };
-const recOpts = { time: flag("--rec-time", 1) === 1 };
+const recPaths = recPath.split(",");
+const recTimesArg = args.includes("--rec-time") ? args[args.indexOf("--rec-time") + 1]!.split(",") : ["1"];
+const recOpts = recPaths.map((_, i) => ({ time: (recTimesArg[i] ?? recTimesArg[0]) === "1" }));
 
 const linker = EdenModel.load(linkPath);
-const recall = EdenModel.load(recPath);
-const coded = recall.codebookSize > 0;
+const recalls = recPaths.map((p) => EdenModel.load(p));
 const worlds = readFileSync(dumpPath, "utf8")
   .split("\n")
   .filter(Boolean)
@@ -55,38 +58,46 @@ const recallRanks: number[] = [];
 const finalRanks: number[] = [];
 
 for (const w of worlds) {
-  let a = ms();
-  const seqs = w.items.map((it) => recallItemInput(it, w.now, recOpts));
-  t.ingestTok += ms() - a;
-  a = ms();
-  const store: Store = recall.encodeItems(seqs, THREADS);
-  t.ingestEnc += ms() - a;
-  let cs: CodeStore | null = null;
-  if (coded) {
+  let a = 0;
+  const stores = recalls.map((recall, m) => {
     a = ms();
-    cs = recall.compress(store, THREADS);
-    t.ingestCode += ms() - a;
-    storeBytes += cs.codes.byteLength + cs.offsets.byteLength;
-  } else {
+    const seqs = w.items.map((it) => recallItemInput(it, w.now, recOpts[m]));
+    t.ingestTok += ms() - a;
+    a = ms();
+    const store: Store = recall.encodeItems(seqs, THREADS);
+    t.ingestEnc += ms() - a;
+    if (recall.codebookSize > 0) {
+      a = ms();
+      const cs: CodeStore = recall.compress(store, THREADS);
+      t.ingestCode += ms() - a;
+      storeBytes += cs.codes.byteLength + cs.offsets.byteLength;
+      return { store, cs };
+    }
     storeBytes += store.vecs.byteLength + store.scales.byteLength + store.offsets.byteLength;
-  }
+    return { store, cs: null };
+  });
   nItems += w.items.length;
   const index = new Map(w.items.map((it, i) => [it.id, i]));
   for (const task of w.tasks) {
     const f = index.get(task.planted);
     if (f === undefined) continue;
-    a = ms();
-    const q = recallInput(task.request, w.now, true, recOpts);
-    t.reqTok += ms() - a;
-    a = ms();
-    const qv = recall.encodeRequest(q);
-    t.reqEnc += ms() - a;
-    a = ms();
-    const s = cs ? recall.maxsimCodes(qv, cs, THREADS) : recall.maxsimAll(qv, store, THREADS);
-    t.maxsim += ms() - a;
-    const order = [...s.keys()].sort((x, y) => s[y]! - s[x]! || x - y);
-    recallRanks.push(order.indexOf(f) + 1);
-    const top = order.slice(0, TOP);
+    const orders = recalls.map((recall, m) => {
+      a = ms();
+      const q = recallInput(task.request, w.now, true, recOpts[m]);
+      t.reqTok += ms() - a;
+      a = ms();
+      const qv = recall.encodeRequest(q);
+      t.reqEnc += ms() - a;
+      a = ms();
+      const { store, cs } = stores[m]!;
+      const s = cs ? recall.maxsimCodes(qv, cs, THREADS) : recall.maxsimAll(qv, store, THREADS);
+      t.maxsim += ms() - a;
+      return [...s.keys()].sort((x, y) => s[y]! - s[x]! || x - y);
+    });
+    // Members' orders taken in turn, without repeats.
+    const merged = [...new Set(w.items.flatMap((_, r) => orders.map((o) => o[r]!)))];
+    recallRanks.push(merged.indexOf(f) + 1);
+    const top = merged.slice(0, TOP);
     a = ms();
     const pairs = linkInputs(
       task.request,
@@ -116,8 +127,11 @@ console.log(
       requests: n,
       top: TOP,
       threads: THREADS,
-      isa: recall.info.isa,
-      store: coded ? `codes (${recall.codebookSize} centroids)` : "int8 vectors",
+      isa: linker.info.isa,
+      recall_models: recalls.length,
+      store: recalls
+        .map((r) => (r.codebookSize > 0 ? `codes (${r.codebookSize} centroids)` : "int8 vectors"))
+        .join(" + "),
       store_kb_per_item: per(storeBytes / 1024, nItems),
       recall: { top10: share(recallRanks, 10), top50: share(recallRanks, 50), [`top${TOP}`]: share(recallRanks, TOP) },
       final: {
